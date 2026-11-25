@@ -1,0 +1,30 @@
+# Select the metadata object that contains tenant and caller attributes.
+data_sources:
+  attributes:
+    namespace: REPLACE_WITH_FILTER_METADATA_NAMESPACE
+    key: REPLACE_WITH_ATTRIBUTES_KEY
+    tenant: tenant_id
+
+alertmanager:
+  upstream: http://alertmanager.observability.svc:9093
+
+tenants:
+  - name: prod-west
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
+        - name: environment
+          value: production
+
+  - name: staging
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
+        - name: environment
+          value: staging

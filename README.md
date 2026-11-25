@@ -1,0 +1,341 @@
+# obs_ext_proc
+
+A Go service for Envoy v3 external processing over gRPC. This project will
+provide request manipulation for RHOBS authz and the auth gateway.
+
+Without a policy file, the server passes messages through. With
+`-api-config`, it applies tenant label policies to Alertmanager v2 reads
+and writes. Response messages pass through. The server consumes messages
+without a reply in observability mode; that mode does not enforce policies.
+
+Supported body modes are `NONE`, `BUFFERED`, `BUFFERED_PARTIAL`, and
+`STREAMED`. The server rejects `FULL_DUPLEX_STREAMED` with gRPC status
+`Unimplemented`. That mode needs a different body response protocol.
+Empty processing requests return `InvalidArgument`. Matched Alertmanager
+writes require `BUFFERED` request bodies, even though pass-through streams
+support the other body modes listed above.
+
+See the [Envoy processing protocol][protocol] for message semantics.
+
+## Layout
+
+The layout follows `rhobs-authz-new`:
+
+```text
+cmd/obs-ext-proc/             Configuration, dependency wiring, and signals
+internal/pkg/server/         Flags, listeners, probes, and shutdown
+internal/pkg/extproc/        Envoy mapping and tenant processor selection
+internal/pkg/processor/      Transport-independent processor interface
+internal/pkg/alertmanager/   Alertmanager processing, validation, and lookups
+internal/pkg/observability/  Structured logging and Prometheus metrics
+pkg/api/                    Tenant policy types and YAML validation
+example.api.yaml            Example tenant policy configuration
+```
+
+The `pkg/api` package defines the configuration contract. The binary loads
+the policy, creates one backend with `alertmanager.NewBackend(...)`, and
+constructs tenant processors with `backend.NewProcessor(...)`. All tenant
+processors share the backend's HTTP client and connection pool. Each keeps
+its own label policy, and request state is separate for every request.
+The binary injects the processors into the ext_proc service and closes the
+backend once the server has stopped. The server receives the configured
+service and manages listeners and shutdown.
+
+The `processor.Processor` interface accepts headers and string attributes,
+then returns a request processor and a mutation or rejection. Returning a nil
+request with no rejection means the API, method, or path does not match.
+Request processors handle subsequent bodies and keep state for one request.
+The interface uses plain Go types. The ext_proc package selects processors by
+tenant, maps Envoy messages into those types, and maps results back to Envoy.
+API packages own path matching, policy resolution, validation, transformations,
+and backend lookups. Alertmanager dependencies stay in its package and the
+binary's wiring.
+
+Matcher replacement uses prom-label-proxy's exported
+`injectproxy.NewPromQLEnforcer(...).EnforceMatchers` method for Alertmanager
+filters and silence matchers. This project supplies the Envoy and JSON
+adapters, including label injection into submitted alerts. It checks silence
+ownership against the configured upstream using Alertmanager's generated Go
+API client, without running prom-label-proxy's HTTP handlers.
+
+## Tenant policy API
+
+[example.api.yaml](example.api.yaml) defines an attributes source and
+Alertmanager label policies for two tenants. Set `-api-config` to load a
+policy file once at startup. Invalid configuration prevents either listener
+from opening. Replace the metadata placeholders before using this example.
+
+```yaml
+data_sources:
+  attributes:
+    namespace: REPLACE_WITH_FILTER_METADATA_NAMESPACE
+    key: REPLACE_WITH_ATTRIBUTES_KEY
+    tenant: tenant_id
+
+alertmanager:
+  upstream: http://alertmanager.observability.svc:9093
+
+tenants:
+  - name: prod-west
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
+        - name: environment
+          value: production
+```
+
+### Data sources and labels
+
+The `data_sources.attributes` source selects one metadata object, following
+the ext_authz configuration style. It reads from
+`ProcessingRequest.metadata_context.filter_metadata[namespace]` and uses
+`key` to select the attributes object within that namespace. Replace the
+namespace and key placeholders with the locations used by your deployment.
+Configuration does not create or populate metadata.
+
+`key` is one field name or a list of fields for nested objects. A string
+such as `request.attributes` selects that literal field name. Use
+`[request, attributes]` to select an `attributes` object inside a `request`
+object. Paths do not index arrays or parse JSON strings.
+
+The source's `tenant` setting names the field used to select a tenant by
+exact name. Each label's `from_attribute` names a field in the same object.
+These field names are literal keys, not dotted paths. No separate source
+declaration is needed for each attribute. The package does not depend on
+the gateway or on a JWT issuer.
+
+For example, an Envoy instance or a standalone gRPC client can supply
+these inputs for the configuration above:
+
+```json
+{
+  "metadata_context": {
+    "filter_metadata": {
+      "REPLACE_WITH_FILTER_METADATA_NAMESPACE": {
+        "REPLACE_WITH_ATTRIBUTES_KEY": {
+          "tenant_id": "prod-west",
+          "namespace": "payments"
+        }
+      }
+    }
+  }
+}
+```
+
+This is the metadata portion of a `ProcessingRequest`. A client must also
+set the headers, body, or trailers message for its processing stage.
+Deployments must arrange for the configured metadata to come from their
+trusted authentication or authorization filters. The API selects inputs;
+it does not authenticate the caller.
+
+Each label declares exactly one literal `value` or `from_attribute` field.
+Literal and resolved values must be nonempty strings. Values are used
+unchanged, including whitespace. Quote numeric or Boolean text, such as
+`value: "123"` or `value: "true"`; YAML numbers and Booleans are rejected.
+
+Configuration requires an attributes source with `namespace`, `key`, and
+`tenant` settings, a global Alertmanager `upstream` URL, and at least one
+tenant policy. Each tenant requires an Alertmanager policy with at least one
+label. Tenant names are unique across the file. Label names are unique within
+a policy. Names, namespaces, field references, and path components must be
+nonempty and have no surrounding whitespace or control characters. Attribute
+values are supplied at request time and are not validated against a separate
+configuration registry.
+
+The top-level `alertmanager.upstream` is the trusted Alertmanager base URL
+used for every tenant's silence ownership lookups. It can include a deployment
+path prefix. It must use HTTP or HTTPS and have no embedded credentials,
+query, or fragment. The processor never uses the incoming request host to
+select this destination. This setting does not change the forwarding proxy's
+upstream routing.
+
+Applications can decode a file or any other reader independently:
+
+```go
+config, err := api.Decode(reader) // import "obs_ext_proc/pkg/api"
+```
+
+`Decode(io.Reader)` accepts exactly one YAML document, rejects unknown
+fields and duplicate mapping keys, and calls `API.Valid()`. It returns
+an empty configuration on error. Go callers can also construct the types
+directly and call `Valid()` before use. Test fixtures live in the API
+package's own `testdata` directory.
+
+### Processing contract
+
+The request processor follows these rules:
+
+- Apply a policy only when the tenant input resolves to an exact configured
+  name. Missing, invalid, or unmatched tenant inputs pass through unchanged.
+- Process only supported API, method, and path combinations. Everything else
+  passes through unchanged. This rule applies to every API added here.
+- The forwarding proxy owns endpoint exposure and authorization. Global
+  status/configuration APIs, receivers, and static assets pass through.
+- For a matched tenant, resolve every configured label before changing the
+  request. Reject the request if a required label input is missing, empty,
+  or not a string. Do not apply a partial policy.
+- Policy values replace caller-supplied values for the same label name.
+  For matcher lists, replace all same-name matchers with one equality
+  matcher. Preserve unrelated labels, matchers, parameters, and body fields.
+
+An Alertmanager policy applies to all these label-bearing operations:
+
+| Request | Transformation |
+| --- | --- |
+| `GET/HEAD /api/v2/alerts` | Enforce labels as `filter` equality matchers. |
+| `GET/HEAD /api/v2/alerts/groups` | Enforce labels as `filter` equality matchers. |
+| `GET/HEAD /api/v2/silences` | Enforce labels as `filter` equality matchers. |
+| `POST /api/v2/alerts` | Set labels on every alert in the request array. |
+| `POST /api/v2/silences` | Check existing ownership for updates, then enforce matchers. |
+| `GET/HEAD /api/v2/silence/{id}` | Check ownership before forwarding the read. |
+| `DELETE /api/v2/silence/{id}` | Check ownership before forwarding expiration. |
+
+The integration test below shows client requests and the resulting filters,
+alert labels, and silence matchers for each supported operation.
+
+For a matched silence read, expiration, or update, the processor first reads
+the existing silence from `upstream`. Every configured label must have an
+exact positive equality matcher with the resolved value. Regex and negative
+matchers do not prove ownership. A missing or foreign silence returns `404`.
+Forwarded update bodies retain their requested ID after the ownership check
+and matcher injection.
+Malformed IDs and ambiguous JSON `id` field casing are rejected on matched
+updates. New silences do not require an ownership lookup.
+
+Lookups have a 500 ms timeout and a 1 MiB response limit. Redirects are not
+followed. Caller cookies and Authorization headers are not forwarded, and
+proxy environment settings are not used. Configure Envoy's ext_proc message
+timeout above 500 ms to allow time for the check. Lookups use fresh backend
+state for each request; ownership decisions are not cached.
+
+Supported paths are the standard `/api/v2` paths above. Other paths and
+methods pass through. The processor does not clear Envoy's route cache.
+
+Matched writes require `Content-Type: application/json` and an uncompressed
+body. JSON media type parameters and `Content-Encoding: identity` are
+accepted. Envoy must send request headers and use `BUFFERED` request body
+mode. The processor verifies the body mode sent in `protocol_config` and
+updates content length after changing JSON. Incoming and transformed bodies
+are limited to 1 MiB. Set Envoy's request buffer limit to the same value.
+
+| Condition for a matched request | HTTP response |
+| --- | --- |
+| Missing, empty, or non-string label attribute | `403` |
+| Malformed filters or invalid JSON structure | `400` |
+| Missing JSON body | `400` |
+| Body exceeds 1 MiB | `413` |
+| Unsupported content type or content encoding | `415` |
+| Write body mode is missing or is not `BUFFERED` | `500` |
+| Existing silence is missing or outside the resolved label scope | `404` |
+| Silence lookup fails or returns an invalid response | `502` |
+| Silence lookup times out | `504` |
+
+Error responses use generic messages. Logs omit attributes, filters, and
+body content. The processor does not validate the complete Alertmanager
+schema; the backend still validates timestamps and other required fields.
+
+## Alertmanager integration test
+
+[envoy_integration_test.go](internal/pkg/server/envoy_integration_test.go)
+shows the complete Envoy -> ext_proc -> go-httpbin flow. It supplies fixed
+test attributes and checks transformations, ownership decisions, and
+passthrough behavior. A local mock supplies ownership lookup responses.
+Configurations are owned by the server package in its testdata directory.
+
+With Envoy installed, run:
+
+```sh
+make test-integration
+```
+
+Verbose test output shows each client request and httpbin's echoed response.
+The test starts and stops its own servers and Envoy on loopback ports. It
+uses Go and Envoy; a running Alertmanager or gateway is not required.
+
+The source and label types can also support future Prometheus label-based
+access control. Prometheus policies and query rewriting will be added in
+a separate step; no placeholder `prometheus` configuration is accepted yet.
+
+## Run
+
+Use Go 1.26 or later and Make.
+
+```sh
+make build
+./bin/obs-ext-proc -api-config=example.api.yaml
+```
+
+Omit `-api-config` to run in pass-through mode.
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `-api-config` | empty | Tenant policy YAML; empty enables pass-through |
+| `-grpc-addr` | `:9000` | Plaintext gRPC listen address |
+| `-http-addr` | `:8080` | HTTP probes and metrics listen address |
+| `-log-level` | `info` | Minimum level: debug, info, warn, error |
+
+Use different ports when the authz service runs on the same host:
+
+```sh
+./bin/obs-ext-proc -grpc-addr=:9001 -http-addr=:8081
+```
+
+The HTTP server provides these endpoints:
+
+- `GET /livez`: Returns HTTP 200 while the HTTP server runs.
+- `GET /readyz`: Returns HTTP 200 when the service is ready and HTTP 503
+  before serving or during shutdown.
+- `GET /metrics`: Exposes Go and process metrics, plus
+  `ext_proc_streams_total{code="..."}` for completed streams and
+  `ext_proc_messages_total{stage="..."}` for valid messages received.
+
+Envoy can cancel the gRPC stream after a successful HTTP exchange. Such
+streams increment `ext_proc_streams_total{code="Canceled"}`. This code
+alone does not indicate an HTTP request failure.
+
+Logs use structured text on stderr. Debug logs contain stream status
+codes. Logs and metric labels omit headers, bodies, and identity values.
+SIGINT and SIGTERM stop readiness and allow up to five seconds for active
+streams to finish. The server then forces remaining gRPC streams to stop.
+
+## Auth gateway integration
+
+The auth gateway currently configures `ext_authz` services. Its schema
+does not yet configure `ext_proc`. The integration test configures Envoy
+directly; gateway generator changes are a separate step.
+
+For request manipulation after authorization, place `ext_proc` after
+`ext_authz` and before `router` in the Envoy HTTP filter chain. The
+processor has its own gRPC cluster. It does not replace the authz service.
+Do not rewrite authorization inputs or change routes after authorization
+without reviewing the access policy.
+
+## Checks
+
+```sh
+make lint
+make test-race
+make test-integration
+make build
+```
+
+Tests cover all six stages over gRPC, repeated body chunks, stream closure,
+observability mode, unsupported requests, metrics, probes, and shutdown.
+API tests cover strict decoding, validation, nested metadata keys, and
+YAML round trips. Tests also cover tenant filtering, alert and silence
+writes, escaping, malformed requests, body limits, and missing attributes.
+Alertmanager package tests cover ownership matchers, missing labels, foreign
+namespaces, backend responses, redirects, and lookup timeouts. Processor tests
+also cover validation, lookup triggering, and request state. These tests
+construct backend configuration and label policies directly, without decoding
+server configuration. The ext_proc tests use stub processors to cover
+selection, metadata conversion, Envoy mutations, and rejection mapping.
+The binary has a test for configuration and wiring.
+Unit tests do not require Envoy, Alertmanager, or the gateway. The integration
+test uses a local Envoy binary and go-httpbin.
+
+[protocol]:
+  https://www.envoyproxy.io/docs/envoy/v1.39.4/api-v3/service/ext_proc/v3/external_processor.proto

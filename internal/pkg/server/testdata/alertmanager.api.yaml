@@ -1,0 +1,16 @@
+# Test identity is supplied by Envoy's set_metadata filter.
+data_sources:
+  attributes:
+    namespace: test.identity
+    key: attributes
+    tenant: tenant_id
+alertmanager:
+  upstream: http://alertmanager.invalid
+tenants:
+  - name: prod-west
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
