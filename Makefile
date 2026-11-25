@@ -4,6 +4,7 @@ IMAGE ?= obs-ext-proc:e2e
 COMPOSE ?= $(DOCKER) compose
 PLAYGROUND_IMAGE ?= obs-ext-proc:playground
 PLAYGROUND_PORT ?= 8443
+JAEGER_HOST_PORT ?= 16686
 
 .PHONY: fmt lint build image-build test test-race test-integration test-e2e test-playground
 .PHONY: playground-prepare playground-up playground-down playground-reset playground-seed playground-logs
@@ -43,8 +44,9 @@ playground-prepare:
 playground-up:
 	$(MAKE) image-build IMAGE=$(PLAYGROUND_IMAGE)
 	$(MAKE) playground-prepare
-	PLAYGROUND_IMAGE=$(PLAYGROUND_IMAGE) PLAYGROUND_PORT=$(PLAYGROUND_PORT) $(COMPOSE) -f playground/compose.yaml up -d --force-recreate
+	PLAYGROUND_IMAGE=$(PLAYGROUND_IMAGE) PLAYGROUND_PORT=$(PLAYGROUND_PORT) JAEGER_HOST_PORT=$(JAEGER_HOST_PORT) $(COMPOSE) -f playground/compose.yaml up -d --force-recreate
 	$(MAKE) playground-seed
+	@printf '%s\n' 'Jaeger: http://127.0.0.1:$(JAEGER_HOST_PORT) (services: envoy, obs-ext-proc)'
 
 playground-down:
 	$(COMPOSE) -f playground/compose.yaml down

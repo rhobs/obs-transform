@@ -1,8 +1,9 @@
 # Alertmanager playground
 
 Run a shared Alertmanager behind Envoy and ext_proc, with browser login
-provided by navikt/mock-oauth2-server. All four services run in Docker
-Compose. Only Envoy's HTTPS port is published, on loopback.
+provided by navikt/mock-oauth2-server. Docker Compose also runs an
+OpenTelemetry Collector and Jaeger. Envoy's HTTPS port and Jaeger's UI are
+published on loopback.
 
 Requirements: Docker Compose v2, Go, and OpenSSL.
 
@@ -52,6 +53,29 @@ backend. Alert and silence operations receive the configured label policies.
 The mock login page is intended for local development and accepts the demo
 identities without passwords.
 
+Open http://127.0.0.1:16686 to view traces in Jaeger. Select the
+`envoy` or `obs-ext-proc` service and search for recent traces. Startup seeds
+sample alerts through Envoy, so traces should appear within a few seconds.
+Browser requests and subsequent `make playground-seed` runs produce more.
+The `playground.tenant` attribute on Envoy spans identifies the requested
+tenant; `tenant.name` on processor spans identifies the configured policy.
+
+Envoy samples all playground requests. A trace includes its request span,
+the ext_proc filter's gRPC client span, the processor's gRPC server span,
+`ext_proc.request_headers` and `ext_proc.request_body` stages, and the
+applicable `alertmanager.enforce_*` or `alertmanager.check_silence_ownership`
+spans. Body stages appear only for requests with bodies. The `ext_proc.outcome`
+attribute distinguishes `headers_mutated`, `body_mutated`, `matched`,
+`pass_through`, and `rejected`. Rejections carry the HTTP status and reason.
+Successful forwarding also produces an Envoy upstream span.
+
+Both services export over OTLP/gRPC to the collector, which shares Envoy's
+network namespace. Its receiver is reachable inside the Docker network and
+has no published host port.
+The collector strips URL query strings and credential header attributes
+before forwarding spans to Jaeger. Jaeger uses memory storage; restarting
+the stack clears its traces. Set `JAEGER_HOST_PORT` to change the UI port.
+
 | Command | Effect |
 | --- | --- |
 | `make playground-up` | Build, start, and seed the playground |
@@ -59,7 +83,7 @@ identities without passwords.
 | `make playground-reset` | Delete playground data, restart, and reseed |
 | `make playground-seed` | Refresh sample alerts without restarting |
 | `make playground-logs` | Follow container logs |
-| `make test-playground` | Test login, UI assets, isolation, silences, and signout in disposable containers |
+| `make test-playground` | Test browser and CLI authentication, UI assets, isolation, silences, signout, and linked traces in disposable containers |
 
 To use another port, keep the same setting for subsequent commands:
 

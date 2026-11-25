@@ -50,6 +50,23 @@ static_resources:
                 path_with_escaped_slashes_action: UNESCAPE_AND_FORWARD
                 common_http_protocol_options:
                   headers_with_underscores_action: REJECT_REQUEST
+{{- if ne .Name "oauth2" }}
+                tracing:
+                  client_sampling: {value: 100}
+                  random_sampling: {value: 100}
+                  overall_sampling: {value: 100}
+                  spawn_upstream_span: true
+                  provider:
+                    name: envoy.tracers.opentelemetry
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.config.trace.v3.OpenTelemetryConfig
+                      grpc_service:
+                        envoy_grpc: {cluster_name: otel-traces}
+                      service_name: envoy
+                  custom_tags:
+                    - tag: playground.tenant
+                      literal: {value: {{printf "%q" .Name}}}
+{{- end }}
                 route_config:
                   name: {{.Name}}
                   ignore_port_in_host_matching: true
@@ -174,6 +191,21 @@ static_resources:
                       "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router
 {{- end }}
   clusters:
+    - name: otel-traces
+      type: STATIC
+      connect_timeout: 1s
+      typed_extension_protocol_options:
+        envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
+          "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
+          explicit_http_config:
+            http2_protocol_options: {}
+      load_assignment:
+        cluster_name: otel-traces
+        endpoints:
+          - lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address: {address: 127.0.0.1, port_value: 4317}
     - name: oauth2
       type: STRICT_DNS
       connect_timeout: 2s

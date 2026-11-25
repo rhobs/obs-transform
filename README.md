@@ -324,6 +324,9 @@ Open https://prod-west.127.0.0.1.nip.io:8443 and sign in as Alice, or
 https://staging.127.0.0.1.nip.io:8443 and sign in as Bob. Both hosts use one
 Alertmanager with tenant label policies. See [playground/README.md](playground/README.md)
 for certificate setup, sample data, reset commands, and browser-session tests.
+Jaeger is available at http://127.0.0.1:16686; select the
+`envoy` or `obs-ext-proc` service to inspect linked request, filter, and
+policy processing spans.
 
 ## Run
 

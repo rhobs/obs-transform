@@ -78,9 +78,13 @@ func TestPlayground(t *testing.T) {
 	}
 	run("extproc", image,
 		testcontainers.WithFiles(file("testdata/api.yaml", "/api.yaml")),
-		testcontainers.WithCmd("-api-config=/api.yaml"),
+		testcontainers.WithCmd("-api-config=/api.yaml", "-otlp-endpoint=http://envoy:4317"),
 		testcontainers.WithExposedPorts("8080/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/readyz").WithPort("8080/tcp")),
+	)
+	jaeger := run("jaeger", "docker.io/jaegertracing/jaeger:2.22.0",
+		testcontainers.WithExposedPorts("16686/tcp"),
+		testcontainers.WithWaitStrategy(wait.ForHTTP("/api/v3/services").WithPort("16686/tcp")),
 	)
 	var files []testcontainers.ContainerFile
 	for _, name := range []string{"envoy.yaml", "tls.crt"} {
@@ -99,6 +103,16 @@ func TestPlayground(t *testing.T) {
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/ready").WithPort("9901/tcp")),
 	)
 	address, err := envoy.PortEndpoint(ctx, "8443/tcp", "")
+	check(t, err)
+	collector, err := testcontainers.Run(ctx, "docker.io/otel/opentelemetry-collector-contrib:0.135.0",
+		testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
+			config.NetworkMode = container.NetworkMode("container:" + envoy.GetContainerID())
+		}),
+		testcontainers.WithFiles(file("testdata/otel-collector.yaml", "/etc/otelcol/config.yaml")),
+		testcontainers.WithCmd("--config=/etc/otelcol/config.yaml"),
+		testcontainers.WithWaitStrategy(wait.ForLog("Everything is ready. Begin running and processing data.")),
+	)
+	testcontainers.CleanupContainer(t, collector)
 	check(t, err)
 	t.Run("SNI certificates and ALPN", func(t *testing.T) {
 		for _, host := range config.Hosts() {
@@ -183,6 +197,11 @@ func TestPlayground(t *testing.T) {
 				}
 			}
 		}
+	})
+	t.Run("traces reach Jaeger", func(t *testing.T) {
+		endpoint, err := jaeger.PortEndpoint(ctx, "16686/tcp", "http")
+		check(t, err)
+		checkTraces(t, client, config.Tenants[0], endpoint)
 	})
 	t.Run("CLI bearer authentication", func(t *testing.T) {
 		checkCLI(t, browser(t), config)

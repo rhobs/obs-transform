@@ -24,7 +24,7 @@ services:
 
   extproc:
     image: ${PLAYGROUND_IMAGE:-obs-ext-proc:playground}
-    command: [-api-config=/etc/playground/api.yaml]
+    command: [-api-config=/etc/playground/api.yaml, -otlp-endpoint=http://envoy:4317]
     volumes:
       - ./testdata/api.yaml:/etc/playground/api.yaml:ro
 
@@ -38,6 +38,19 @@ services:
     command: [-c, /etc/playground/envoy.yaml, --concurrency, "2", --log-level, warn]
     volumes:
       - ./generated:/etc/playground:ro
+
+  otel-collector:
+    image: docker.io/otel/opentelemetry-collector-contrib:0.135.0
+    depends_on: [envoy, jaeger]
+    network_mode: service:envoy
+    command: [--config=/etc/otelcol/config.yaml]
+    volumes:
+      - ./testdata/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+
+  jaeger:
+    image: docker.io/jaegertracing/jaeger:2.22.0
+    ports:
+      - "127.0.0.1:${JAEGER_HOST_PORT:-16686}:16686"
 
 volumes:
   alertmanager-data:
