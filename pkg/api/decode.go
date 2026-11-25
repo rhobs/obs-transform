@@ -36,7 +36,7 @@ func Decode(reader io.Reader) (API, error) {
 	if err := yaml.Unmarshal(contents, &document); err != nil {
 		return API{}, fmt.Errorf("decode YAML nodes: %w", err)
 	}
-	if err := stringScalars(&document); err != nil {
+	if err := stringScalars(&document, false); err != nil {
 		return API{}, err
 	}
 	if err := config.Valid(); err != nil {
@@ -45,14 +45,16 @@ func Decode(reader io.Reader) (API, error) {
 	return config, nil
 }
 
-func stringScalars(node *yaml.Node) error {
+func stringScalars(node *yaml.Node, allowEmpty bool) error {
 	if node.Kind == yaml.ScalarNode && node.Tag != "!!merge" {
-		if node.Tag != "!!str" || node.Value == "" {
+		if node.Tag != "!!str" || (node.Value == "" && !allowEmpty) {
 			return fmt.Errorf("line %d: expected a nonempty string", node.Line)
 		}
 	}
-	for _, child := range node.Content {
-		if err := stringScalars(child); err != nil {
+	for i, child := range node.Content {
+		emptyPrefix := node.Kind == yaml.MappingNode && i%2 == 1 &&
+			node.Content[i-1].Value == "path_prefixes" && child.Kind == yaml.SequenceNode
+		if err := stringScalars(child, allowEmpty || emptyPrefix); err != nil {
 			return err
 		}
 	}

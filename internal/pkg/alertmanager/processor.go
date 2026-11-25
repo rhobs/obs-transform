@@ -31,7 +31,7 @@ func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Header
 	if err != nil || target.IsAbs() || target.Host != "" {
 		return nil, processor.Result{}
 	}
-	operation := Match(headers.Method, target.Path)
+	operation, apiPath := matchPath(headers.Method, target.Path, p.policy.PathPrefixes)
 	if operation == None {
 		return nil, processor.Result{}
 	}
@@ -42,7 +42,7 @@ func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Header
 	request := &request{operation: operation, labels: labels, client: p.client}
 	switch operation {
 	case SilenceResource:
-		id := strings.TrimPrefix(target.Path, "/api/v2/silence/")
+		id := strings.TrimPrefix(apiPath, "/api/v2/silence/")
 		return request, request.checkOwnership(ctx, id)
 	case Filters:
 		_, span := otel.Tracer("obs_ext_proc/internal/pkg/alertmanager").Start(ctx, "alertmanager.enforce_filters")

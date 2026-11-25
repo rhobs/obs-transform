@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"strings"
 	"unicode"
 )
@@ -75,6 +76,26 @@ func (c AlertmanagerConfig) Valid() error {
 }
 
 func (p AlertmanagerPolicy) Valid() error {
+	if p.PathPrefixes != nil && len(p.PathPrefixes) == 0 {
+		return errors.New("path_prefixes must contain at least one prefix")
+	}
+	prefixes := make(map[string]bool, len(p.PathPrefixes))
+	for i, prefix := range p.PathPrefixes {
+		if prefix != "" {
+			if err := required("prefix", prefix); err != nil {
+				return fmt.Errorf("path_prefixes[%d]: %w", i, err)
+			}
+			if !strings.HasPrefix(prefix, "/") || strings.HasSuffix(prefix, "/") ||
+				path.Clean(prefix) != prefix || strings.ContainsAny(prefix, "\\%?#") ||
+				strings.IndexFunc(prefix, unicode.IsSpace) >= 0 {
+				return fmt.Errorf("path_prefixes[%d]: expected a literal absolute path without trailing slash, dot segments, escaping, whitespace, query, or fragment; use an empty string for the root mount", i)
+			}
+		}
+		if prefixes[prefix] {
+			return fmt.Errorf("path_prefixes[%d]: duplicate prefix %q", i, prefix)
+		}
+		prefixes[prefix] = true
+	}
 	if len(p.Labels) == 0 {
 		return errors.New("labels must contain at least one label")
 	}

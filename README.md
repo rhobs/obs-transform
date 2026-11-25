@@ -78,6 +78,7 @@ alertmanager:
 tenants:
   - name: prod-west
     alertmanager:
+      path_prefixes: ["", /alertmanager]
       labels:
         - name: tenant
           from_attribute: tenant_id
@@ -163,6 +164,26 @@ fields and duplicate mapping keys, and calls `API.Valid()`. It returns
 an empty configuration on error. Go callers can also construct the types
 directly and call `Valid()` before use. Test fixtures live in the API
 package's own `testdata` directory.
+
+### API mount paths
+
+Each tenant's `alertmanager.path_prefixes` lists the frontend mounts that
+receive its policy. Omit it to use standard `/api/v2/...` paths, equivalent
+to `[""]`. For a root UI gateway and a CLI gateway mounted at `/alertmanager`,
+use `["", "/alertmanager"]`. Both gateways can share one processor and backend.
+
+The list must be nonempty and contain unique prefixes. An empty string means
+the root mount. Other entries must start with `/` and have no trailing slash,
+dot segments, percent escapes, whitespace, backslash, query, or fragment.
+Use `""` instead of `/`. A list containing only `/alertmanager` matches only
+that mount; unconfigured paths pass through unchanged. The forwarding proxy
+owns authorization and endpoint exposure.
+
+The processor matches supported operations relative to each mount and keeps
+the original path when mutating query parameters. Silence ownership lookups
+use `alertmanager.upstream`, including its configured backend base path,
+independently of the frontend prefixes. The forwarding proxy owns path
+rewrites before sending requests to the API backend.
 
 ### Processing contract
 

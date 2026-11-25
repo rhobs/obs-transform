@@ -44,6 +44,20 @@ func Match(method, path string) Operation {
 	}
 }
 
+func matchPath(method, path string, prefixes []string) (Operation, string) {
+	if prefixes == nil {
+		return Match(method, path), path
+	}
+	for _, prefix := range prefixes {
+		if candidate, ok := strings.CutPrefix(path, prefix); ok {
+			if operation := Match(method, candidate); operation != None {
+				return operation, candidate
+			}
+		}
+	}
+	return None, ""
+}
+
 // FilterPath replaces protected filters while preserving unrelated query bytes.
 func FilterPath(target *url.URL, enforced []Label) (string, error) {
 	if _, err := url.ParseQuery(target.RawQuery); err != nil {

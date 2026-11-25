@@ -11,6 +11,7 @@ alertmanager:
 tenants:
   - name: prod-west
     alertmanager:
+      path_prefixes: ["", /alertmanager]
       labels:
         - name: tenant
           from_attribute: tenant_id

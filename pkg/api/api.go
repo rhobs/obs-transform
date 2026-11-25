@@ -31,9 +31,11 @@ type Tenant struct {
 	Alertmanager *AlertmanagerPolicy `yaml:"alertmanager,omitempty"`
 }
 
-// AlertmanagerPolicy supplies labels for Alertmanager requests.
+// AlertmanagerPolicy configures mounts and label constraints.
 type AlertmanagerPolicy struct {
-	Labels []LabelBinding `yaml:"labels"`
+	// Nil selects the root mount.
+	PathPrefixes []string       `yaml:"path_prefixes,omitempty"`
+	Labels       []LabelBinding `yaml:"labels"`
 }
 
 // LabelBinding uses either a literal value or a field in the attributes object.
