@@ -312,6 +312,19 @@ dependencies. The suite uses the `integration` build tag, so ordinary
 `make test` and `make test-race` remain independent of Docker. The existing
 `make test-integration` target runs the local Envoy test in the server package.
 
+## Browser playground
+
+Run the shared Alertmanager UI with OIDC login and separate tenant hostnames:
+
+```sh
+make playground-up
+```
+
+Open https://prod-west.127.0.0.1.nip.io:8443 and sign in as Alice, or
+https://staging.127.0.0.1.nip.io:8443 and sign in as Bob. Both hosts use one
+Alertmanager with tenant label policies. See [playground/README.md](playground/README.md)
+for certificate setup, sample data, reset commands, and browser-session tests.
+
 ## Run
 
 Use Go 1.26 or later and Make.
@@ -373,6 +386,7 @@ make lint
 make test-race
 make test-integration
 make test-e2e
+make test-playground
 make build
 ```
 
