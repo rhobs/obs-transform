@@ -1,0 +1,24 @@
+data_sources:
+  attributes:
+    namespace: standalone.metadata
+    key: [request, attributes]
+    tenant: requested_tenant
+alertmanager:
+  upstream: http://alertmanager.invalid
+tenants:
+  - name: prod-west
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: requested_tenant
+        - name: namespace
+          from_attribute: namespace
+        - name: environment
+          value: production
+  - name: staging
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: requested_tenant
+        - name: environment
+          value: staging
