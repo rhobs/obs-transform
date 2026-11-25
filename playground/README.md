@@ -43,6 +43,9 @@ cookies. Its JWT filter verifies the access token and supplies claims as
 metadata. RBAC checks the tenant hostname against those verified claims
 before ext_proc applies label policies. The hostname does not select a
 backend; all tenants use the configured Alertmanager upstream.
+CLI clients can send an `Authorization: Bearer ...` header to the same tenant
+URLs without browser cookies. Those requests skip the OAuth2 redirect and
+still require JWT verification and the hostname's tenant policy.
 
 Alertmanager status, configuration, and receivers describe the shared
 backend. Alert and silence operations receive the configured label policies.

@@ -184,6 +184,9 @@ func TestPlayground(t *testing.T) {
 			}
 		}
 	})
+	t.Run("CLI bearer authentication", func(t *testing.T) {
+		checkCLI(t, browser(t), config)
+	})
 	t.Run("SNI and authority must match", func(t *testing.T) {
 		mismatched := browser(t)
 		transport := mismatched.Transport.(*http.Transport)

@@ -78,6 +78,9 @@ static_resources:
                             auth_type: BASIC_AUTH
                             auth_scopes: [openid]
                             forward_bearer_token: true
+                            pass_through_matcher:
+                              - name: authorization
+                                string_match: {prefix: "Bearer "}
                             credentials:
                               client_id: playground
                               token_secret: {name: client-secret}
