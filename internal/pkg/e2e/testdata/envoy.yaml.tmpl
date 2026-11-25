@@ -20,9 +20,12 @@ static_resources:
                     - name: backend
                       domains: ["*"]
                       routes:
-                        - match: {prefix: /}
+                        - match: {prefix: {{printf "%q" (printf "%s/" .PathPrefix)}}}
                           route:
                             cluster: alertmanager
+{{- if .PathPrefix }}
+                            prefix_rewrite: /
+{{- end }}
                             timeout: 5s
                 http_filters:
                   - name: envoy.filters.http.jwt_authn

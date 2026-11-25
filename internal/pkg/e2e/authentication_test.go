@@ -4,7 +4,9 @@ package e2e
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,9 +85,32 @@ func (s *suite) testPassthrough(t *testing.T) {
 			backend := s.request(t, s.backend, test.method, test.path, "", "")
 			result := s.request(t, s.proxy, test.method, test.path, s.prodToken, "")
 			result.wantStatus(t, backend.status)
+			if backend.status == 405 {
+				backend.body = normalizeMethodError(t, backend.body)
+				result.body = normalizeMethodError(t, result.body)
+			}
 			if string(result.body) != string(backend.body) {
 				t.Error("unmatched operation response differs from Alertmanager")
 			}
 		})
 	}
+}
+
+func normalizeMethodError(t *testing.T, body []byte) []byte {
+	t.Helper()
+	var value map[string]json.RawMessage
+	noError(t, json.Unmarshal(body, &value))
+	var message string
+	noError(t, json.Unmarshal(value["message"], &message))
+	start, end := strings.LastIndex(message, "["), strings.LastIndex(message, "]")
+	if start < 0 || end <= start {
+		t.Fatal("Alertmanager method error did not include allowed methods")
+	}
+	// Alertmanager can enumerate allowed methods in a different order per reply.
+	methods := strings.Split(message[start+1:end], ",")
+	slices.Sort(methods)
+	value["message"], _ = json.Marshal(message[:start+1] + strings.Join(methods, ",") + message[end:])
+	canonical, err := json.Marshal(value)
+	noError(t, err)
+	return canonical
 }

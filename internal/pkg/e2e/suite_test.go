@@ -32,12 +32,12 @@ const (
 )
 
 type suite struct {
-	client                                *http.Client
-	proxy, unbuffered, backend, probes    string
-	oauth2                                string
-	alertmanager, extproc                 *testcontainers.DockerContainer
-	prod, staging, otherNamespace, direct *amclient.AlertmanagerAPI
-	prodToken                             string
+	client                                       *http.Client
+	proxy, prefixed, unbuffered, backend, probes string
+	oauth2                                       string
+	alertmanager, extproc                        *testcontainers.DockerContainer
+	prod, staging, otherNamespace, direct        *amclient.AlertmanagerAPI
+	prodToken                                    string
 }
 
 func startSuite(t *testing.T) *suite {
@@ -87,13 +87,14 @@ func startSuite(t *testing.T) *suite {
 	if err != nil {
 		t.Fatal(err)
 	}
+	type listener struct {
+		Name, BodyMode, PathPrefix string
+		Port                       int
+	}
 	var rendered bytes.Buffer
-	if err := config.Execute(&rendered, []struct {
-		Name, BodyMode string
-		Port           int
-	}{
-		{"alertmanager", "BUFFERED", 8080},
-		{"unbuffered", "STREAMED", 8081},
+	if err := config.Execute(&rendered, []listener{
+		{Name: "alertmanager", BodyMode: "BUFFERED", Port: 8080},
+		{Name: "unbuffered", BodyMode: "STREAMED", Port: 8081},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +104,20 @@ func startSuite(t *testing.T) *suite {
 		}),
 		testcontainers.WithCmd("-c", "/etc/envoy/envoy.yaml", "--concurrency", "2", "--log-level", "error"),
 		testcontainers.WithExposedPorts("8080/tcp", "8081/tcp", "9901/tcp"),
+		testcontainers.WithWaitStrategy(wait.ForHTTP("/ready").WithPort("9901/tcp")),
+	)
+	var cliConfig bytes.Buffer
+	if err := config.Execute(&cliConfig, []listener{
+		{Name: "alertmanager-cli", BodyMode: "BUFFERED", PathPrefix: "/alertmanager", Port: 8080},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cliEnvoy := run("cli-envoy", envoyImage,
+		testcontainers.WithFiles(testcontainers.ContainerFile{
+			Reader: &cliConfig, ContainerFilePath: "/etc/envoy/envoy.yaml", FileMode: 0644,
+		}),
+		testcontainers.WithCmd("-c", "/etc/envoy/envoy.yaml", "--concurrency", "2", "--log-level", "error"),
+		testcontainers.WithExposedPorts("8080/tcp", "9901/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/ready").WithPort("9901/tcp")),
 	)
 	endpoint := func(container testcontainers.Container, port string) string {
@@ -118,8 +133,9 @@ func startSuite(t *testing.T) *suite {
 	return &suite{
 		client: client, oauth2: endpoint(oauth, "8080/tcp"),
 		proxy: endpoint(envoy, "8080/tcp"), unbuffered: endpoint(envoy, "8081/tcp"),
-		backend: endpoint(alertmanager, "9093/tcp"),
-		probes:  endpoint(extproc, "8080/tcp"), alertmanager: alertmanager, extproc: extproc,
+		prefixed: endpoint(cliEnvoy, "8080/tcp") + "/alertmanager",
+		backend:  endpoint(alertmanager, "9093/tcp"),
+		probes:   endpoint(extproc, "8080/tcp"), alertmanager: alertmanager, extproc: extproc,
 	}
 }
 
@@ -194,7 +210,7 @@ func (s *suite) api(t *testing.T, base, token string, headers ...string) *amclie
 	t.Helper()
 	endpoint, err := url.Parse(base)
 	noError(t, err)
-	transport := httptransport.NewWithClient(endpoint.Host, "/api/v2", []string{endpoint.Scheme}, s.client)
+	transport := httptransport.NewWithClient(endpoint.Host, endpoint.JoinPath("api/v2").Path, []string{endpoint.Scheme}, s.client)
 	transport.Debug = false
 	transport.DefaultAuthentication = runtime.ClientAuthInfoWriterFunc(func(request runtime.ClientRequest, _ strfmt.Registry) error {
 		if token != "" {

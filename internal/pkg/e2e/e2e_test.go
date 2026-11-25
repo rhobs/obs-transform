@@ -17,6 +17,7 @@ func TestE2E(t *testing.T) {
 	t.Run("alert isolation and filters", s.testAlertIsolation)
 	t.Run("silence lifecycle", s.testSilenceLifecycle)
 	t.Run("silence ownership", s.testSilenceOwnership)
+	t.Run("root and prefixed gateways", s.testPathPrefixes)
 	t.Run("required attributes", s.testRequiredAttributes)
 	t.Run("passthrough", s.testPassthrough)
 	t.Run("request validation", s.testRequestValidation)
