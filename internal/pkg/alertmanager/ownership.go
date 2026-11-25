@@ -128,11 +128,11 @@ func SilenceID(body []byte) (string, error) {
 		return "", err
 	}
 	value, exists := object["id"]
-	if !exists {
+	if !exists || string(value) == "null" {
 		return "", nil
 	}
 	var id string
-	if string(value) == "null" || json.Unmarshal(value, &id) != nil || (id != "" && !silenceIDPattern.MatchString(id)) {
+	if json.Unmarshal(value, &id) != nil || (id != "" && !silenceIDPattern.MatchString(id)) {
 		return "", ErrInvalidSilenceID
 	}
 	return id, nil

@@ -3,9 +3,12 @@
 package playground
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -268,6 +271,68 @@ func TestPlayground(t *testing.T) {
 			t.Fatal("another tenant could read the silence")
 		}
 		_, err = API(client, config.Tenants[0]).Silence.DeleteSilence(silence.NewDeleteSilenceParamsWithContext(ctx).WithSilenceID(id))
+		check(t, err)
+	})
+	t.Run("silence selected alert with UI payload", func(t *testing.T) {
+		tenant := config.Tenants[0]
+		for _, tenant := range config.Tenants {
+			status, err := Login(ctx, client, tenant)
+			check(t, err)
+			if status != 200 {
+				t.Fatalf("login returned HTTP %d", status)
+			}
+		}
+		api := API(client, tenant)
+		alerts, err := api.Alert.GetAlerts(alert.NewGetAlertsParamsWithContext(ctx))
+		check(t, err)
+		matchers := make([]map[string]any, 0, len(alerts.Payload[0].Labels))
+		for name, value := range alerts.Payload[0].Labels {
+			matchers = append(matchers, map[string]any{"name": name, "value": value, "isRegex": false, "isEqual": true})
+		}
+		// The UI encodes absent optional fields as null; the Go client omits them.
+		body, err := json.Marshal(map[string]any{
+			"id": nil, "annotations": nil, "matchers": matchers,
+			"startsAt": time.Now().UTC(), "endsAt": time.Now().Add(time.Hour).UTC(),
+			"createdBy": tenant.Username, "comment": "Silence selected playground alert",
+		})
+		check(t, err)
+		req, err := http.NewRequestWithContext(ctx, "POST", tenant.URL+"/api/v2/silences", bytes.NewReader(body))
+		check(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		response, err := client.Do(req)
+		check(t, requestError(err))
+		defer func() { _ = response.Body.Close() }()
+		if response.StatusCode != http.StatusOK {
+			message, err := io.ReadAll(io.LimitReader(response.Body, 1024))
+			check(t, err)
+			t.Fatalf("UI silence request returned HTTP %d: %s", response.StatusCode, message)
+		}
+		var created struct {
+			ID strfmt.UUID `json:"silenceID"`
+		}
+		check(t, json.NewDecoder(response.Body).Decode(&created))
+		if created.ID == "" {
+			t.Fatal("UI silence response did not contain a silence ID")
+		}
+		_, err = api.Silence.GetSilence(silence.NewGetSilenceParamsWithContext(ctx).WithSilenceID(created.ID))
+		check(t, err)
+		alerts, err = api.Alert.GetAlerts(alert.NewGetAlertsParamsWithContext(ctx))
+		check(t, err)
+		silenced := false
+		for _, alert := range alerts.Payload {
+			for _, id := range alert.Status.SilencedBy {
+				silenced = silenced || id == string(created.ID)
+			}
+		}
+		if !silenced {
+			t.Error("the selected alert was not silenced")
+		}
+		_, err = API(client, config.Tenants[1]).Silence.GetSilence(silence.NewGetSilenceParamsWithContext(ctx).WithSilenceID(created.ID))
+		var status interface{ IsCode(int) bool }
+		if !errors.As(err, &status) || !status.IsCode(404) {
+			t.Error("another tenant could read the UI-created silence")
+		}
+		_, err = api.Silence.DeleteSilence(silence.NewDeleteSilenceParamsWithContext(ctx).WithSilenceID(created.ID))
 		check(t, err)
 	})
 	t.Run("signout", func(t *testing.T) {

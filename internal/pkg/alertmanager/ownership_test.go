@@ -142,13 +142,13 @@ func TestSilenceLookupPathPrefix(t *testing.T) {
 }
 
 func TestSilenceID(t *testing.T) {
-	for _, body := range []string{`{}`, `{"id":""}`, `{"id":"` + testSilenceID + `"}`} {
+	for _, body := range []string{`{}`, `{"id":null}`, `{"id":""}`, `{"id":"` + testSilenceID + `"}`} {
 		if _, err := SilenceID([]byte(body)); err != nil {
 			t.Errorf("SilenceID(%s) = %v", body, err)
 		}
 	}
 	for _, body := range []string{
-		`null`, `{"id":null}`, `{"id":42}`, `{"ID":"` + testSilenceID + `"}`, `{"id":"../status"}`,
+		`null`, `{"id":42}`, `{"ID":"` + testSilenceID + `"}`, `{"id":"../status"}`,
 		`{"id":"` + testSilenceID + `","ID":"22222222-2222-4222-8222-222222222222"}`,
 	} {
 		if _, err := SilenceID([]byte(body)); err == nil {
