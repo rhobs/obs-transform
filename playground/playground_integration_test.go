@@ -141,6 +141,9 @@ func TestPlayground(t *testing.T) {
 		return client
 	}
 	client := browser(t)
+	t.Run("stale session recovery", func(t *testing.T) {
+		checkStaleSessions(t, browser, config)
+	})
 	for _, tenant := range config.Tenants {
 		t.Run(tenant.Name, func(t *testing.T) {
 			status, err := Login(ctx, client, tenant)

@@ -33,6 +33,11 @@ Alice on the staging hostname, or Bob on the production hostname, returns
 403. Visit `/signout` on that tenant's hostname to clear its session and
 return to the login page.
 
+If a tab shows `OAuth flow failed` after restarting the playground, open
+`/signout` on that tenant's hostname, then choose its identity again. This
+clears cookies from the previous run and starts a fresh login. Open the
+tenant's root URL instead of refreshing an old `/oauth2/callback` URL.
+
 Try the alerts and alert-group views, create a silence, edit it, and expire
 it. Open the other tenant's UI to check its separate alerts and silences.
 The seeded alert names are the same in both tenants; their labels and
