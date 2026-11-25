@@ -9,6 +9,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"obs_ext_proc/internal/pkg/processor"
 	"obs_ext_proc/pkg/api"
 )
@@ -40,10 +45,14 @@ func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Header
 		id := strings.TrimPrefix(target.Path, "/api/v2/silence/")
 		return request, request.checkOwnership(ctx, id)
 	case Filters:
+		_, span := otel.Tracer("obs_ext_proc/internal/pkg/alertmanager").Start(ctx, "alertmanager.enforce_filters")
+		defer span.End()
 		path, err := FilterPath(target, labels)
 		if err != nil {
+			span.SetStatus(codes.Error, "invalid filters")
 			return request, processor.Reject(http.StatusBadRequest, "Invalid Alertmanager filters")
 		}
+		span.SetAttributes(attribute.Int("alertmanager.enforced_labels", len(labels)))
 		return request, processor.Result{Path: path}
 	default:
 		if !headers.Buffered {
@@ -70,10 +79,23 @@ type request struct {
 	wroteBody bool
 }
 
-func (r *request) ProcessBody(ctx context.Context, body []byte) processor.Result {
+func (r *request) ProcessBody(ctx context.Context, body []byte) (result processor.Result) {
 	if r.operation != Alerts && r.operation != Silence {
 		return processor.Result{}
 	}
+	name := "alertmanager.enforce_alert_labels"
+	if r.operation == Silence {
+		name = "alertmanager.enforce_silence_matchers"
+	}
+	ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/alertmanager").Start(ctx, name,
+		trace.WithAttributes(attribute.Int("alertmanager.enforced_labels", len(r.labels))))
+	defer func() {
+		if result.Rejection != nil {
+			span.SetStatus(codes.Error, result.Rejection.Message)
+			span.SetAttributes(attribute.Int("http.response.status_code", result.Rejection.StatusCode))
+		}
+		span.End()
+	}()
 	if r.wroteBody {
 		return processor.Reject(http.StatusBadRequest, "Expected one buffered request body")
 	}
@@ -106,7 +128,14 @@ func (r *request) ProcessBody(ctx context.Context, body []byte) processor.Result
 }
 
 func (r *request) checkOwnership(ctx context.Context, id string) processor.Result {
+	ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/alertmanager").Start(ctx, "alertmanager.check_silence_ownership")
+	defer span.End()
 	err := r.client.Check(ctx, id, r.labels)
+	if err != nil {
+		span.SetStatus(codes.Error, err.Error())
+	} else {
+		span.SetAttributes(attribute.Bool("alertmanager.ownership_verified", true))
+	}
 	switch {
 	case err == nil:
 		return processor.Result{}

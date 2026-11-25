@@ -342,6 +342,7 @@ Omit `-api-config` to run in pass-through mode.
 | `-grpc-addr` | `:9000` | Plaintext gRPC listen address |
 | `-http-addr` | `:8080` | HTTP probes and metrics listen address |
 | `-log-level` | `info` | Minimum level: debug, info, warn, error |
+| `-otlp-endpoint` | empty | OTLP/gRPC endpoint URL; empty disables tracing |
 
 Use different ports when the authz service runs on the same host:
 
@@ -364,6 +365,11 @@ alone does not indicate an HTTP request failure.
 
 Logs use structured text on stderr. Debug logs contain stream status
 codes. Logs and metric labels omit headers, bodies, and identity values.
+Tracing is optional; `-otlp-endpoint=http://collector:4317` enables plaintext
+OTLP/gRPC, while an HTTPS endpoint enables TLS. Spans preserve incoming
+W3C trace context and describe processing stages, mutation outcomes, and
+silence ownership lookups. They include configured tenant names and enforced
+label counts, without recording request bodies, headers, or claim values.
 SIGINT and SIGTERM stop readiness and allow up to five seconds for active
 streams to finish. The server then forces remaining gRPC streams to stop.
 

@@ -13,6 +13,7 @@ type Config struct {
 	GRPCAddr      string
 	HTTPAddr      string
 	LogLevel      slog.Level
+	OTLPEndpoint  string
 }
 
 func ParseFlags(args []string) (Config, error) {
@@ -22,6 +23,7 @@ func ParseFlags(args []string) (Config, error) {
 	flags.StringVar(&config.GRPCAddr, "grpc-addr", ":9000", "gRPC external processing listen address")
 	flags.StringVar(&config.HTTPAddr, "http-addr", ":8080", "HTTP probes and metrics listen address")
 	flags.TextVar(&config.LogLevel, "log-level", slog.LevelInfo, "minimum log level: debug, info, warn, error")
+	flags.StringVar(&config.OTLPEndpoint, "otlp-endpoint", "", "OTLP/gRPC endpoint URL; omit to disable tracing")
 	if err := flags.Parse(args); err != nil {
 		return Config{}, err
 	}

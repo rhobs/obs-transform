@@ -9,6 +9,9 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+
+	"go.opentelemetry.io/otel"
 
 	"obs_ext_proc/internal/pkg/alertmanager"
 	"obs_ext_proc/internal/pkg/extproc"
@@ -42,6 +45,20 @@ func run(ctx context.Context, config server.Config) error {
 	policy, err := loadPolicy(config.APIConfigPath)
 	if err != nil {
 		return err
+	}
+	if config.OTLPEndpoint != "" {
+		provider, shutdown, err := observability.NewTracing(ctx, config.OTLPEndpoint)
+		if err != nil {
+			return fmt.Errorf("configure tracing: %w", err)
+		}
+		otel.SetTracerProvider(provider)
+		defer func() {
+			flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := shutdown(flush); err != nil {
+				slog.Error("flush traces", "error", err)
+			}
+		}()
 	}
 	metrics := observability.NewMetrics()
 	service, cleanup, err := newService(metrics, policy)

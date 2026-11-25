@@ -4,6 +4,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	otelcodes "go.opentelemetry.io/otel/codes"
 
 	modev3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
@@ -64,7 +69,22 @@ func (s *Service) Process(stream extprocv3.ExternalProcessor_ProcessServer) (res
 			continue
 		}
 		if len(s.config.Processors) != 0 {
-			response = state.apply(stream.Context(), request, response, s.config)
+			ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/extproc").Start(stream.Context(), "ext_proc."+stage)
+			response = state.apply(ctx, request, response, s.config)
+			outcome := "pass_through"
+			if immediate := response.GetImmediateResponse(); immediate != nil {
+				outcome = "rejected"
+				span.SetAttributes(attribute.Int("http.response.status_code", int(immediate.GetStatus().GetCode())))
+				span.SetStatus(otelcodes.Error, strings.TrimSpace(string(immediate.Body)))
+			} else if response.GetRequestHeaders().GetResponse().GetHeaderMutation() != nil {
+				outcome = "headers_mutated"
+			} else if response.GetRequestBody().GetResponse().GetBodyMutation() != nil {
+				outcome = "body_mutated"
+			} else if state.request != nil {
+				outcome = "matched"
+			}
+			span.SetAttributes(attribute.String("ext_proc.outcome", outcome))
+			span.End()
 		}
 		if err := stream.Send(response); err != nil {
 			return err

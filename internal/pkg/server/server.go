@@ -11,6 +11,8 @@ import (
 	"time"
 
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 
 	"obs_ext_proc/internal/pkg/observability"
@@ -50,7 +52,9 @@ func Run(ctx context.Context, config Config, metrics *observability.Metrics, ser
 }
 
 func newApp(metrics *observability.Metrics, service extprocv3.ExternalProcessorServer) *app {
-	application := &app{grpcServer: grpc.NewServer()}
+	application := &app{grpcServer: grpc.NewServer(grpc.StatsHandler(otelgrpc.NewServerHandler(
+		otelgrpc.WithPropagators(propagation.TraceContext{}),
+	)))}
 	extprocv3.RegisterExternalProcessorServer(application.grpcServer, service)
 
 	mux := http.NewServeMux()
