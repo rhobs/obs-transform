@@ -1,6 +1,8 @@
 GO ?= go
+DOCKER ?= docker
+IMAGE ?= obs-ext-proc:e2e
 
-.PHONY: fmt lint build test test-race test-integration
+.PHONY: fmt lint build image-build test test-race test-integration
 
 fmt:
 	$(GO) fmt ./...
@@ -12,6 +14,9 @@ lint:
 build:
 	mkdir -p bin
 	$(GO) build -o bin/obs-ext-proc ./cmd/obs-ext-proc
+
+image-build:
+	$(DOCKER) build -t $(IMAGE) .
 
 test:
 	$(GO) test ./...
