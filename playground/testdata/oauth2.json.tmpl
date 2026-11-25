@@ -1,0 +1,23 @@
+{
+  "interactiveLogin": true,
+  "loginPagePath": "/etc/mock-login.html",
+  "httpServer": {
+    "type": "NettyWrapper",
+    "ssl": {
+      "keystoreFile": "/etc/playground/tls.p12",
+      "keystoreType": "PKCS12",
+      "keystorePassword": "playground",
+      "keyPassword": "playground"
+    }
+  },
+  "tokenCallbacks": [{
+    "issuerId": "oidc",
+    "tokenExpiry": 3600,
+    "requestMappings": [
+{{- range .Tenants }}
+      {"requestParam": "subject", "match": {{printf "%q" .Username}}, "claims": {"sub": {{printf "%q" .Username}}, "aud": ["playground"], "tenant_id": {{printf "%q" .Name}}, "namespace": "payments"}},
+{{- end }}
+      {"requestParam": "subject", "match": "*", "claims": {"aud": ["playground"], "tenant_id": "unknown", "namespace": "payments"}}
+    ]
+  }]
+}

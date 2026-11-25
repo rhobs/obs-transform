@@ -1,6 +1,7 @@
 /.idea/
 /bin/
 /coverage.out
+/playground/generated/
 *.prof
 *.test
 .DS_Store

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alertmanager playground login</title>
+<style>
+  body { font: 18px/1.5 system-ui, sans-serif; max-width: 38rem; margin: 12vh auto; padding: 0 1.5rem; color: #172331; background: #f5f7fa; }
+  main { background: white; padding: 2rem; border: 1px solid #dce2e8; border-radius: 12px; }
+  h1 { font-size: 1.6rem; margin-top: 0; }
+  button { display: block; width: 100%; text-align: left; margin-top: 1rem; padding: 1rem; font: inherit; background: #ecf3fc; border: 1px solid #a9c1df; border-radius: 6px; cursor: pointer; }
+  button:hover { background: #dceafe; }
+  small { color: #526273; }
+</style>
+<main>
+  <h1>Alertmanager playground</h1>
+  <p>Choose a demo identity to sign in.</p>
+  <form method="post">
+    <button type="submit" name="username" value="alice">Alice<br><small>prod-west / payments</small></button>
+    <button type="submit" name="username" value="bob">Bob<br><small>staging / payments</small></button>
+  </form>
+  <p><small>Each identity can access its own tenant hostname. Use /signout to end a session.</small></p>
+</main>
+</html>
