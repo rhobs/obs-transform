@@ -1,0 +1,6 @@
+route:
+  receiver: discard
+  group_by: [alertname, tenant, namespace]
+  group_wait: 1h
+receivers:
+  - name: discard

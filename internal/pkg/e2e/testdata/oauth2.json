@@ -1,0 +1,21 @@
+{
+  "interactiveLogin": false,
+  "tokenCallbacks": [
+    {
+      "issuerId": "e2e",
+      "requestMappings": [
+        {"requestParam": "identity", "match": "prod", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments"}},
+        {"requestParam": "identity", "match": "staging", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "staging", "namespace": "payments"}},
+        {"requestParam": "identity", "match": "other-namespace", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "other"}},
+        {"requestParam": "identity", "match": "unknown-tenant", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "unknown", "namespace": "payments"}},
+        {"requestParam": "identity", "match": "missing-tenant", "claims": {"aud": ["obs-ext-proc"], "namespace": "payments"}},
+        {"requestParam": "identity", "match": "invalid-tenant", "claims": {"aud": ["obs-ext-proc"], "tenant_id": 42, "namespace": "payments"}},
+        {"requestParam": "identity", "match": "missing-namespace", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west"}},
+        {"requestParam": "identity", "match": "empty-namespace", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": ""}},
+        {"requestParam": "identity", "match": "invalid-namespace", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": ["payments"]}},
+        {"requestParam": "identity", "match": "wrong-audience", "claims": {"aud": ["another-service"], "tenant_id": "prod-west", "namespace": "payments"}},
+        {"requestParam": "identity", "match": "expired", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "exp": 1}}
+      ]
+    }
+  ]
+}

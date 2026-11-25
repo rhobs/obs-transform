@@ -259,6 +259,59 @@ The source and label types can also support future Prometheus label-based
 access control. Prometheus policies and query rewriting will be added in
 a separate step; no placeholder `prometheus` configuration is accepted yet.
 
+## Container E2E tests
+
+Run the complete stack with Docker and Testcontainers for Go:
+
+```sh
+make test-e2e
+```
+
+This builds the service image, starts an isolated Docker network, and runs:
+
+```text
+mock-oauth2-server -> signed test JWTs
+Alertmanager Go client -> Envoy jwt_authn -> ext_proc -> Alertmanager
+```
+
+Envoy fetches the mock issuer's JWKS and verifies signatures, issuer,
+audience, and expiry. Verified claims become the configured metadata input
+to ext_proc. No real identity provider or credentials are needed.
+
+The suite drives the real Alertmanager through Envoy using Alertmanager's
+generated Go API client. It checks stored alert labels and silence matchers,
+tenant and namespace isolation, filtered alert groups and silence lists,
+ownership, updates, and expiration. A second client connects directly to the
+backend to confirm mutations and verify denied operations leave silences
+unchanged. Tests also cover authentication failures, header spoofing, required
+attributes, unmatched requests, and metrics. Direct HTTP requests exercise
+malformed bodies, body limits, and unsupported methods. Failure cases stop
+the suite's own Alertmanager and processor containers to check lookup errors
+and Envoy's failure behavior.
+
+Images use fixed version tags. Envoy, Alertmanager, and the Go
+builder come from `docker.io`; mock-oauth2-server comes from its published
+`ghcr.io/navikt/mock-oauth2-server` image. Fixtures live in
+[internal/pkg/e2e/testdata](internal/pkg/e2e/testdata). Testcontainers chooses
+host ports, waits for readiness, and removes containers and the network at
+the end, including after failures. The built service image remains available.
+
+Build only, or choose a different local image tag:
+
+```sh
+make image-build
+make test-e2e IMAGE=obs-ext-proc:local
+```
+
+The image runs a static binary as UID 65532 and includes CA certificates
+for HTTPS upstream lookups. Its build context includes only Go source and
+module files. Runtime policy configuration is supplied separately.
+
+Docker must be running. The first run downloads the pinned images and Go
+dependencies. The suite uses the `integration` build tag, so ordinary
+`make test` and `make test-race` remain independent of Docker. The existing
+`make test-integration` target runs the local Envoy test in the server package.
+
 ## Run
 
 Use Go 1.26 or later and Make.
@@ -319,6 +372,7 @@ without reviewing the access policy.
 make lint
 make test-race
 make test-integration
+make test-e2e
 make build
 ```
 

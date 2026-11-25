@@ -2,7 +2,7 @@ GO ?= go
 DOCKER ?= docker
 IMAGE ?= obs-ext-proc:e2e
 
-.PHONY: fmt lint build image-build test test-race test-integration
+.PHONY: fmt lint build image-build test test-race test-integration test-e2e
 
 fmt:
 	$(GO) fmt ./...
@@ -25,4 +25,7 @@ test-race:
 	$(GO) test -race ./...
 
 test-integration:
-	$(GO) test -tags=integration -count=1 -v ./...
+	$(GO) test -tags=integration -count=1 -v ./internal/pkg/server
+
+test-e2e: image-build
+	OBS_EXT_PROC_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v ./internal/pkg/e2e

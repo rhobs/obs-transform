@@ -1,0 +1,26 @@
+data_sources:
+  attributes:
+    namespace: envoy.filters.http.jwt_authn
+    key: claims
+    tenant: tenant_id
+alertmanager:
+  upstream: http://alertmanager:9093
+tenants:
+  - name: prod-west
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
+        - name: environment
+          value: production
+  - name: staging
+    alertmanager:
+      labels:
+        - name: tenant
+          from_attribute: tenant_id
+        - name: namespace
+          from_attribute: namespace
+        - name: environment
+          value: staging
