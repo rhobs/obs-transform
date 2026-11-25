@@ -5,7 +5,7 @@ COMPOSE ?= $(DOCKER) compose
 PLAYGROUND_IMAGE ?= obs-ext-proc:playground
 PLAYGROUND_PORT ?= 8443
 
-.PHONY: fmt lint build image-build test test-race test-integration test-e2e
+.PHONY: fmt lint build image-build test test-race test-integration test-e2e test-playground
 .PHONY: playground-prepare playground-up playground-down playground-reset playground-seed playground-logs
 
 fmt:
@@ -33,6 +33,9 @@ test-integration:
 
 test-e2e: image-build
 	OBS_EXT_PROC_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v ./internal/pkg/e2e
+
+test-playground: image-build
+	OBS_EXT_PROC_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v ./playground
 
 playground-prepare:
 	$(GO) run ./playground/cmd/setup -port=$(PLAYGROUND_PORT)
