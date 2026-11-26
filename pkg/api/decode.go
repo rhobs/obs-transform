@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -36,7 +37,7 @@ func Decode(reader io.Reader) (API, error) {
 	if err := yaml.Unmarshal(contents, &document); err != nil {
 		return API{}, fmt.Errorf("decode YAML nodes: %w", err)
 	}
-	if err := stringScalars(&document, false); err != nil {
+	if err := stringScalars(&document, nil); err != nil {
 		return API{}, err
 	}
 	if err := config.Valid(); err != nil {
@@ -45,18 +46,29 @@ func Decode(reader io.Reader) (API, error) {
 	return config, nil
 }
 
-func stringScalars(node *yaml.Node, allowEmpty bool) error {
+func stringScalars(node *yaml.Node, path []string) error {
+	location := strings.Join(path, ".")
+	allowEmpty := location == "tenants.*.prometheus.policies.*.matchers.*.value" ||
+		location == "tenants.*.prometheus.path_prefixes.*" || location == "tenants.*.alertmanager.path_prefixes.*"
 	if node.Kind == yaml.ScalarNode && node.Tag != "!!merge" {
 		if node.Tag != "!!str" || (node.Value == "" && !allowEmpty) {
 			return fmt.Errorf("line %d: expected a nonempty string", node.Line)
 		}
 	}
 	for i, child := range node.Content {
-		emptyPrefix := node.Kind == yaml.MappingNode && i%2 == 1 &&
-			node.Content[i-1].Value == "path_prefixes" && child.Kind == yaml.SequenceNode
-		if err := stringScalars(child, allowEmpty || emptyPrefix); err != nil {
+		next := append([]string(nil), path...)
+		if node.Kind == yaml.MappingNode && i%2 == 1 {
+			next = append(next, node.Content[i-1].Value)
+		}
+		if node.Kind == yaml.SequenceNode {
+			next = append(next, "*")
+		}
+		if err := stringScalars(child, next); err != nil {
 			return err
 		}
+	}
+	if node.Kind == yaml.AliasNode {
+		return stringScalars(node.Alias, path)
 	}
 	return nil
 }

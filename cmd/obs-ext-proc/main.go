@@ -17,6 +17,7 @@ import (
 	"obs_ext_proc/internal/pkg/extproc"
 	"obs_ext_proc/internal/pkg/observability"
 	"obs_ext_proc/internal/pkg/processor"
+	"obs_ext_proc/internal/pkg/prometheus"
 	"obs_ext_proc/internal/pkg/server"
 	"obs_ext_proc/pkg/api"
 )
@@ -94,17 +95,37 @@ func newService(metrics *observability.Metrics, policy *api.API) (*extproc.Servi
 		return nil, nil, err
 	}
 	config.Attributes = policy.DataSources.Attributes
-	backend, err := alertmanager.NewBackend(policy.Alertmanager)
-	if err != nil {
-		return nil, nil, err
+	config.JWT = policy.DataSources.JWT
+	cleanup := func() {}
+	var backend *alertmanager.Backend
+	for _, tenant := range policy.Tenants {
+		if tenant.Alertmanager != nil {
+			var err error
+			backend, err = alertmanager.NewBackend(policy.Alertmanager)
+			if err != nil {
+				return nil, nil, err
+			}
+			cleanup = backend.Close
+			break
+		}
 	}
 	for _, tenant := range policy.Tenants {
-		selected, err := backend.NewProcessor(tenant.Alertmanager)
-		if err != nil {
-			backend.Close()
-			return nil, nil, err
+		if tenant.Alertmanager != nil {
+			selected, err := backend.NewProcessor(tenant.Alertmanager)
+			if err != nil {
+				cleanup()
+				return nil, nil, err
+			}
+			config.Processors[tenant.Name] = append(config.Processors[tenant.Name], selected)
 		}
-		config.Processors[tenant.Name] = append(config.Processors[tenant.Name], selected)
+		if tenant.Prometheus != nil {
+			selected, err := prometheus.NewProcessor(tenant.Prometheus)
+			if err != nil {
+				cleanup()
+				return nil, nil, err
+			}
+			config.Processors[tenant.Name] = append(config.Processors[tenant.Name], selected)
+		}
 	}
-	return extproc.NewService(metrics, config), backend.Close, nil
+	return extproc.NewService(metrics, config), cleanup, nil
 }

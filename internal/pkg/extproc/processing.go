@@ -13,10 +13,8 @@ import (
 	modev3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/pkg/api"
 )
 
 type processing struct {
@@ -31,7 +29,7 @@ func (p *processing) apply(ctx context.Context, request *extprocv3.ProcessingReq
 			return immediate(http.StatusBadRequest, "Repeated request headers")
 		}
 		p.started = true
-		tenant, attributes := resolveTenant(config.Attributes, request.GetMetadataContext())
+		tenant, inputs := resolveInputs(config, request)
 		if _, configured := config.Processors[tenant]; configured {
 			p.tenant = tenant
 			trace.SpanFromContext(ctx).SetAttributes(attribute.String("tenant.name", tenant))
@@ -44,7 +42,7 @@ func (p *processing) apply(ctx context.Context, request *extprocv3.ProcessingReq
 		}
 		for _, selected := range config.Processors[tenant] {
 			var result processor.Result
-			p.request, result = selected.ProcessHeaders(ctx, input, attributes)
+			p.request, result = selected.ProcessHeaders(ctx, input, inputs)
 			if p.request != nil || result.Rejection != nil {
 				return mapResult(response, result)
 			}
@@ -71,25 +69,19 @@ func mapResult(response *extprocv3.ProcessingResponse, result processor.Result) 
 	if headers := response.GetRequestHeaders(); headers != nil && result.Path != "" {
 		headers.Response.HeaderMutation = setHeader(":path", result.Path)
 	}
+	if body := response.GetRequestBody(); body != nil && result.Path != "" {
+		body.Response.HeaderMutation = setHeader(":path", result.Path)
+	}
 	if body := response.GetRequestBody(); body != nil && result.Body != nil {
 		body.Response.BodyMutation = &extprocv3.BodyMutation{Mutation: &extprocv3.BodyMutation_Body{Body: result.Body}}
-		body.Response.HeaderMutation = setHeader("content-length", strconv.Itoa(len(result.Body)))
-	}
-	return response
-}
-
-func resolveTenant(source api.AttributesSource, metadata *corev3.Metadata) (string, map[string]string) {
-	attributes := metadata.GetFilterMetadata()[source.Namespace]
-	for _, field := range source.Key {
-		attributes = attributes.GetFields()[field].GetStructValue()
-	}
-	values := make(map[string]string)
-	for key, value := range attributes.GetFields() {
-		if raw, ok := value.GetKind().(*structpb.Value_StringValue); ok {
-			values[key] = raw.StringValue
+		length := setHeader("content-length", strconv.Itoa(len(result.Body)))
+		if body.Response.HeaderMutation == nil {
+			body.Response.HeaderMutation = length
+		} else {
+			body.Response.HeaderMutation.SetHeaders = append(body.Response.HeaderMutation.SetHeaders, length.SetHeaders...)
 		}
 	}
-	return values[source.Tenant], values
+	return response
 }
 
 func header(headers *extprocv3.HttpHeaders, name string) string {

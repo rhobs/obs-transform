@@ -1,0 +1,40 @@
+data_sources:
+  jwt:
+    namespace: envoy.filters.http.jwt_authn
+  attributes:
+    namespace: auth_gateway.ext_proc
+    key: attributes
+    tenant: tenant_id
+tenants:
+  - name: prod-west
+    prometheus:
+      path_prefixes: ["", /metrics]
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              value: prod-west
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+        - name: environment-scope
+          match: 'attributes.environment != "all"'
+          matchers:
+            - name: environment
+              operator: "="
+              from_attribute: environment
+        - name: verified-reader
+          match: 'has(jwt.iss) && jwt.iss == "internal" && envoy.request.method == "GET"'
+          matchers:
+            - name: replica
+              operator: "=~"
+              value: rep.*
+            - name: replica
+              operator: "!="
+              value: ""
+            - name: replica
+              operator: "!~"
+              value: rep-test.*

@@ -30,6 +30,7 @@ type Service struct {
 // Config supplies tenant processors and the metadata source used to select them.
 type Config struct {
 	Attributes api.AttributesSource
+	JWT        *api.JWTSource
 	Processors map[string][]processor.Processor
 }
 

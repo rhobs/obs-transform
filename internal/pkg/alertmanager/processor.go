@@ -26,7 +26,7 @@ type Processor struct {
 	client *SilenceClient
 }
 
-func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Headers, attributes map[string]string) (processor.Request, processor.Result) {
+func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Headers, attributes *processor.Inputs) (processor.Request, processor.Result) {
 	target, err := url.ParseRequestURI(headers.Path)
 	if err != nil || target.IsAbs() || target.Host != "" {
 		return nil, processor.Result{}
@@ -150,14 +150,14 @@ func (r *request) checkOwnership(ctx context.Context, id string) processor.Resul
 	}
 }
 
-func resolveLabels(policy *api.AlertmanagerPolicy, attributes map[string]string) ([]Label, error) {
+func resolveLabels(policy *api.AlertmanagerPolicy, attributes *processor.Inputs) ([]Label, error) {
 	resolved := make([]Label, 0, len(policy.Labels))
 	for _, binding := range policy.Labels {
 		var value string
 		if binding.Value != nil {
 			value = *binding.Value
 		} else {
-			value = attributes[binding.FromAttribute]
+			value, _ = attributes.Attribute(binding.FromAttribute)
 		}
 		if value == "" || !utf8.ValidString(value) {
 			return nil, errors.New("label value must be a nonempty UTF-8 string")

@@ -21,22 +21,22 @@ import (
 
 func TestProcessorSelectionAndMapping(t *testing.T) {
 	var skipped, selected atomic.Int32
-	declined := &stubProcessor{headers: func(context.Context, processor.Headers, map[string]string) (processor.Request, processor.Result) {
+	declined := &stubProcessor{headers: func(context.Context, processor.Headers, *processor.Inputs) (processor.Request, processor.Result) {
 		skipped.Add(1)
 		return nil, processor.Result{}
 	}}
-	unexpected := &stubProcessor{headers: func(context.Context, processor.Headers, map[string]string) (processor.Request, processor.Result) {
+	unexpected := &stubProcessor{headers: func(context.Context, processor.Headers, *processor.Inputs) (processor.Request, processor.Result) {
 		t.Error("selected an unrelated processor")
 		return nil, processor.Result{}
 	}}
 	chosen := &stubProcessor{}
-	chosen.headers = func(_ context.Context, headers processor.Headers, attributes map[string]string) (processor.Request, processor.Result) {
+	chosen.headers = func(_ context.Context, headers processor.Headers, attributes *processor.Inputs) (processor.Request, processor.Result) {
 		selected.Add(1)
 		want := processor.Headers{Method: "POST", Path: "/custom/request", ContentType: "application/custom", ContentEncoding: "identity", Buffered: true}
 		if headers != want {
 			t.Errorf("headers = %+v, want %+v", headers, want)
 		}
-		if !reflect.DeepEqual(attributes, map[string]string{"requested_tenant": "prod-west", "scope": "payments"}) {
+		if !reflect.DeepEqual(attributes.Attributes, map[string]any{"requested_tenant": "prod-west", "scope": "payments", "ignored_number": float64(42)}) {
 			t.Errorf("attributes = %v", attributes)
 		}
 		return chosen, processor.Result{Path: "/rewritten/request"}
@@ -82,7 +82,7 @@ func TestProcessorHeaderMapping(t *testing.T) {
 	} {
 		t.Run(mode.String(), func(t *testing.T) {
 			selected := &stubProcessor{}
-			selected.headers = func(_ context.Context, headers processor.Headers, _ map[string]string) (processor.Request, processor.Result) {
+			selected.headers = func(_ context.Context, headers processor.Headers, _ *processor.Inputs) (processor.Request, processor.Result) {
 				if headers.Buffered != (mode == modev3.ProcessingMode_BUFFERED) || !headers.EndOfStream {
 					t.Errorf("headers = %+v", headers)
 				}
@@ -103,7 +103,7 @@ func TestProcessorRejectionMapping(t *testing.T) {
 	for _, stage := range []string{"headers", "body"} {
 		t.Run(stage, func(t *testing.T) {
 			selected := &stubProcessor{}
-			selected.headers = func(context.Context, processor.Headers, map[string]string) (processor.Request, processor.Result) {
+			selected.headers = func(context.Context, processor.Headers, *processor.Inputs) (processor.Request, processor.Result) {
 				if stage == "headers" {
 					return nil, processor.Reject(418, "processor rejected request")
 				}
@@ -135,7 +135,7 @@ func TestUnmatchedRequestsPassThrough(t *testing.T) {
 	for _, scenario := range []string{"unknown tenant", "missing metadata", "non-string tenant", "unmatched processor"} {
 		t.Run(scenario, func(t *testing.T) {
 			var called atomic.Int32
-			selected := &stubProcessor{headers: func(context.Context, processor.Headers, map[string]string) (processor.Request, processor.Result) {
+			selected := &stubProcessor{headers: func(context.Context, processor.Headers, *processor.Inputs) (processor.Request, processor.Result) {
 				called.Add(1)
 				return nil, processor.Result{}
 			}}
@@ -169,11 +169,11 @@ func TestUnmatchedRequestsPassThrough(t *testing.T) {
 }
 
 type stubProcessor struct {
-	headers func(context.Context, processor.Headers, map[string]string) (processor.Request, processor.Result)
+	headers func(context.Context, processor.Headers, *processor.Inputs) (processor.Request, processor.Result)
 	body    func(context.Context, []byte) processor.Result
 }
 
-func (s *stubProcessor) ProcessHeaders(ctx context.Context, headers processor.Headers, attributes map[string]string) (processor.Request, processor.Result) {
+func (s *stubProcessor) ProcessHeaders(ctx context.Context, headers processor.Headers, attributes *processor.Inputs) (processor.Request, processor.Result) {
 	return s.headers(ctx, headers, attributes)
 }
 

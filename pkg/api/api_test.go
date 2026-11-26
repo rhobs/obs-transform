@@ -13,42 +13,74 @@ import (
 )
 
 func TestDecode(t *testing.T) {
-	config := load(t)
-	if len(config.Tenants) != 2 || config.Tenants[0].Name != "prod-west" || config.Tenants[1].Name != "staging" {
-		t.Fatalf("tenants = %+v", config.Tenants)
-	}
-	if source := config.DataSources.Attributes; source.Namespace != "standalone.metadata" || source.Tenant != "requested_tenant" || !reflect.DeepEqual(source.Key, api.KeyPath{"request", "attributes"}) {
-		t.Errorf("attributes source = %+v", source)
-	}
-	if config.Alertmanager.Upstream != "http://alertmanager.invalid" {
-		t.Errorf("shared Alertmanager configuration = %+v", config.Alertmanager)
-	}
-	labels := config.Tenants[0].Alertmanager.Labels
-	if len(labels) != 3 {
-		t.Fatalf("labels = %+v", labels)
-	}
-	if labels[0].FromAttribute != "requested_tenant" || labels[0].Value != nil || labels[1].FromAttribute != "namespace" {
-		t.Errorf("attribute bindings = %+v", labels)
-	}
-	if labels[2].Value == nil || *labels[2].Value != "production" || labels[2].FromAttribute != "" {
-		t.Errorf("literal binding = %+v", labels[2])
+	for _, test := range []struct {
+		name, fixture string
+		check         func(*testing.T, api.API)
+	}{
+		{"alertmanager", "api.yaml", func(t *testing.T, config api.API) {
+			if len(config.Tenants) != 2 || config.Tenants[0].Name != "prod-west" || config.Tenants[1].Name != "staging" {
+				t.Fatalf("tenants = %+v", config.Tenants)
+			}
+			if source := config.DataSources.Attributes; source.Namespace != "standalone.metadata" || source.Tenant != "requested_tenant" || !reflect.DeepEqual(source.Key, api.KeyPath{"request", "attributes"}) {
+				t.Errorf("attributes source = %+v", source)
+			}
+			if config.Alertmanager.Upstream != "http://alertmanager.invalid" {
+				t.Errorf("shared Alertmanager configuration = %+v", config.Alertmanager)
+			}
+			labels := config.Tenants[0].Alertmanager.Labels
+			if len(labels) != 3 {
+				t.Fatalf("labels = %+v", labels)
+			}
+			if labels[0].FromAttribute != "requested_tenant" || labels[0].Value != nil || labels[1].FromAttribute != "namespace" {
+				t.Errorf("attribute bindings = %+v", labels)
+			}
+			if labels[2].Value == nil || *labels[2].Value != "production" || labels[2].FromAttribute != "" {
+				t.Errorf("literal binding = %+v", labels[2])
+			}
+		}},
+		{"prometheus", "prometheus.yaml", func(t *testing.T, config api.API) {
+			if config.Alertmanager.Upstream != "" || config.Tenants[0].Alertmanager != nil {
+				t.Fatal("Prometheus-only configuration requires Alertmanager")
+			}
+			policy := config.Tenants[0].Prometheus
+			if policy == nil || len(policy.Policies) != 3 || len(policy.PathPrefixes) != 2 {
+				t.Fatalf("prometheus policy = %+v", policy)
+			}
+			matchers := policy.Policies[2].Matchers
+			if len(matchers) != 3 || matchers[0].Name != matchers[1].Name || matchers[1].Value == nil || *matchers[1].Value != "" {
+				t.Fatal("repeated matcher names or empty operands changed")
+			}
+			if config.DataSources.JWT == nil || config.DataSources.JWT.Namespace != "envoy.filters.http.jwt_authn" {
+				t.Fatal("JWT source was not decoded")
+			}
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) { test.check(t, load(t, test.fixture)) })
 	}
 }
 
 func TestRoundTrip(t *testing.T) {
-	want := load(t)
-	literal := "  a quoted value: \"x\" \\ with whitespace  "
-	want.Tenants[0].Alertmanager.Labels[2].Value = &literal
-	encoded, err := yaml.Marshal(want)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := api.Decode(strings.NewReader(string(encoded)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("round trip = %+v, want %+v", got, want)
+	for _, file := range []string{"api.yaml", "prometheus.yaml"} {
+		t.Run(file, func(t *testing.T) {
+			want := load(t, file)
+			literal := "  a quoted value: \"x\" \\ with whitespace  "
+			if want.Tenants[0].Alertmanager != nil {
+				want.Tenants[0].Alertmanager.Labels[2].Value = &literal
+			} else {
+				want.Tenants[0].Prometheus.Policies[0].Matchers[0].Value = &literal
+			}
+			encoded, err := yaml.Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := api.Decode(strings.NewReader(string(encoded)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("round trip = %+v, want %+v", got, want)
+			}
+		})
 	}
 }
 
@@ -86,12 +118,54 @@ func TestValidation(t *testing.T) {
 		{"both values", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[0].Value = stringPointer("prod-west") }, "exactly one"},
 		{"empty literal", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[2].Value = stringPointer("") }, "value must not be empty"},
 		{"blank attribute reference", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[0].FromAttribute = " " }, "from_attribute"},
+		{"prometheus empty policies", func(a *api.API) { *a = load(t, "prometheus.yaml"); a.Tenants[0].Prometheus.Policies = nil }, "at least one policy"},
+		{"prometheus empty matchers", func(a *api.API) { *a = load(t, "prometheus.yaml"); a.Tenants[0].Prometheus.Policies[0].Matchers = nil }, "at least one matcher"},
+		{"prometheus duplicate names", func(a *api.API) {
+			*a = load(t, "prometheus.yaml")
+			a.Tenants[0].Prometheus.Policies[1].Name = "tenant-scope"
+		}, "duplicate policy name"},
+		{"prometheus invalid mode", func(a *api.API) { *a = load(t, "prometheus.yaml"); a.Tenants[0].Prometheus.Policies[0].Mode = "merge" }, "mode must be"},
+		{"prometheus invalid label", func(a *api.API) {
+			*a = load(t, "prometheus.yaml")
+			a.Tenants[0].Prometheus.Policies[0].Matchers[0].Name = "bad-name"
+		}, "valid Prometheus label name"},
+		{"prometheus invalid regex", func(a *api.API) {
+			*a = load(t, "prometheus.yaml")
+			a.Tenants[0].Prometheus.Policies[2].Matchers[0].Value = stringPointer("[")
+		}, "matchers[0]"},
+		{"prometheus empty literal", func(a *api.API) {
+			*a = load(t, "prometheus.yaml")
+			a.Tenants[0].Prometheus.Policies[0].Matchers[0].Value = stringPointer("")
+		}, ""},
+		{"prometheus without upstream", func(a *api.API) { *a = load(t, "prometheus.yaml") }, ""},
+		{"both APIs", func(a *api.API) {
+			a.Tenants[0].Prometheus = load(t, "prometheus.yaml").Tenants[0].Prometheus
+			a.DataSources.JWT = &api.JWTSource{Namespace: "verified"}
+		}, ""},
+		{"JWT-dependent policy without source", func(a *api.API) { *a = load(t, "prometheus.yaml"); a.DataSources.JWT = nil }, "without data_sources.jwt"},
+		{"attribute-only policies without JWT", func(a *api.API) {
+			*a = load(t, "prometheus.yaml")
+			a.DataSources.JWT = nil
+			a.Tenants[0].Prometheus.Policies = a.Tenants[0].Prometheus.Policies[:2]
+		}, ""},
+		{"policy names local to tenants", func(a *api.API) {
+			*a = load(t, "prometheus.yaml")
+			a.Tenants = append(a.Tenants, a.Tenants[0])
+			a.Tenants[1].Name = "staging"
+		}, ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			config := load(t)
 			test.change(&config)
-			if err := config.Valid(); err == nil || !strings.Contains(err.Error(), test.want) {
+			err := config.Valid()
+			if test.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Errorf("Valid() = %v, want %q", err, test.want)
 			}
 		})
@@ -100,6 +174,8 @@ func TestValidation(t *testing.T) {
 
 func TestDecodeRejectsInvalidYAML(t *testing.T) {
 	valid := fixture(t)
+	prometheus := fixture(t, "prometheus.yaml")
+	changePrometheus := func(old, replacement string) string { return strings.Replace(prometheus, old, replacement, 1) }
 	tests := []struct {
 		name  string
 		input string
@@ -135,6 +211,28 @@ func TestDecodeRejectsInvalidYAML(t *testing.T) {
 		{"missing tenant field", strings.Replace(valid, "    tenant: requested_tenant\n", "", 1), "attributes: tenant"},
 		{"null attributes", strings.Replace(valid, "  attributes:\n    namespace: standalone.metadata\n    key: [request, attributes]\n    tenant: requested_tenant", "  attributes: null", 1), "nonempty string"},
 		{"no attribute value", strings.Replace(valid, "from_attribute: namespace", "from_attribute: ''", 1), "nonempty string"},
+		{"prometheus duplicate names", changePrometheus("name: verified-reader", "name: tenant-scope"), "duplicate policy name"},
+		{"prometheus empty name", changePrometheus("name: tenant-scope", "name: ''"), "nonempty string"},
+		{"prometheus invalid mode", changePrometheus("mode: replace", "mode: merge"), "mode must be"},
+		{"prometheus empty mode", changePrometheus("mode: replace", "mode: ''"), "nonempty string"},
+		{"undeclared query", changePrometheus("match: 'true'", "match: 'query == \"up\"'"), "undeclared reference"},
+		{"undeclared selector", changePrometheus("match: 'true'", "match: 'selector.name == \"tenant\"'"), "undeclared reference"},
+		{"non-Boolean expression", changePrometheus("match: 'true'", "match: '42'"), "must return a Boolean"},
+		{"YAML Boolean expression", changePrometheus("match: 'true'", "match: true"), "nonempty string"},
+		{"prometheus invalid label", changePrometheus("name: tenant\n", "name: bad-name\n"), "valid Prometheus label name"},
+		{"prometheus invalid operator", changePrometheus("operator: \"=\"", "operator: <>"), "operator must be"},
+		{"prometheus absent operator", changePrometheus("              operator: \"=\"\n", ""), "operator must be"},
+		{"prometheus invalid regex", changePrometheus("value: rep.*", "value: '['"), "matchers[0]"},
+		{"prometheus absent source", changePrometheus("              value: prod-west\n", ""), "exactly one"},
+		{"prometheus both sources", changePrometheus("value: prod-west", "value: prod-west\n              from_attribute: tenant_id"), "exactly one"},
+		{"prometheus numeric value", changePrometheus("value: prod-west", "value: 42"), "nonempty string"},
+		{"prometheus Boolean value", changePrometheus("value: prod-west", "value: false"), "nonempty string"},
+		{"prometheus null value", changePrometheus("value: prod-west", "value: null"), "nonempty string"},
+		{"prometheus empty attribute", changePrometheus("from_attribute: namespace", "from_attribute: ''"), "nonempty string"},
+		{"empty JWT namespace", changePrometheus("namespace: envoy.filters.http.jwt_authn", "namespace: ''"), "nonempty string"},
+		{"JWT without source", changePrometheus("  jwt:\n    namespace: envoy.filters.http.jwt_authn\n", ""), "without data_sources.jwt"},
+		{"per-tenant sources", changePrometheus("    prometheus:", "    data_sources: {}\n    prometheus:"), "field data_sources"},
+		{"prometheus upstream", changePrometheus("    prometheus:", "    prometheus:\n      upstream: http://localhost"), "field upstream"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -206,18 +304,22 @@ type failingReader struct{ err error }
 
 func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
 
-func fixture(t *testing.T) string {
+func fixture(t *testing.T, files ...string) string {
 	t.Helper()
-	contents, err := os.ReadFile("testdata/api.yaml")
+	name := "api.yaml"
+	if len(files) != 0 {
+		name = files[0]
+	}
+	contents, err := os.ReadFile("testdata/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return string(contents)
 }
 
-func load(t *testing.T) api.API {
+func load(t *testing.T, files ...string) api.API {
 	t.Helper()
-	config, err := api.Decode(strings.NewReader(fixture(t)))
+	config, err := api.Decode(strings.NewReader(fixture(t, files...)))
 	if err != nil {
 		t.Fatal(err)
 	}

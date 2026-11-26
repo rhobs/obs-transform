@@ -86,16 +86,16 @@ func TestProcessorBodies(t *testing.T) {
 func TestProcessorRejections(t *testing.T) {
 	for _, scenario := range []struct {
 		name   string
-		change func(*processor.Headers, map[string]string)
+		change func(*processor.Headers, *processor.Inputs)
 		body   *string
 		code   int
 	}{
-		{"missing attribute", func(_ *processor.Headers, a map[string]string) { delete(a, "namespace") }, nil, 403},
-		{"empty attribute", func(_ *processor.Headers, a map[string]string) { a["namespace"] = "" }, nil, 403},
-		{"unbuffered body", func(h *processor.Headers, _ map[string]string) { h.Buffered = false }, nil, 500},
-		{"gzip", func(h *processor.Headers, _ map[string]string) { h.ContentEncoding = "gzip" }, nil, 415},
-		{"wrong content type", func(h *processor.Headers, _ map[string]string) { h.ContentType = "text/plain" }, nil, 415},
-		{"empty body", func(h *processor.Headers, _ map[string]string) { h.EndOfStream = true }, nil, 400},
+		{"missing attribute", func(_ *processor.Headers, a *processor.Inputs) { delete(a.Attributes, "namespace") }, nil, 403},
+		{"empty attribute", func(_ *processor.Headers, a *processor.Inputs) { a.Attributes["namespace"] = "" }, nil, 403},
+		{"unbuffered body", func(h *processor.Headers, _ *processor.Inputs) { h.Buffered = false }, nil, 500},
+		{"gzip", func(h *processor.Headers, _ *processor.Inputs) { h.ContentEncoding = "gzip" }, nil, 415},
+		{"wrong content type", func(h *processor.Headers, _ *processor.Inputs) { h.ContentType = "text/plain" }, nil, 415},
+		{"empty body", func(h *processor.Headers, _ *processor.Inputs) { h.EndOfStream = true }, nil, 400},
 		{"bad JSON", nil, stringPtr("["), 400},
 		{"invalid UTF8", nil, stringPtr("[\xff]"), 400},
 		{"oversized", nil, stringPtr(strings.Repeat(" ", maxBodyBytes+1)), 413},
@@ -147,7 +147,7 @@ func TestProcessorRequestState(t *testing.T) {
 		t.Fatalf("headers result = %+v", result)
 	}
 	attributes := testAttributes()
-	attributes["namespace"] = "other"
+	attributes.Attributes["namespace"] = "other"
 	second, result := p.ProcessHeaders(t.Context(), writeHeaders("/api/v2/alerts"), attributes)
 	if result.Rejection != nil || second == nil {
 		t.Fatalf("headers result = %+v", result)
@@ -194,8 +194,8 @@ func testProcessor(t *testing.T) *Processor {
 	return p
 }
 
-func testAttributes() map[string]string {
-	return map[string]string{"requested_tenant": "prod-west", "namespace": "payments"}
+func testAttributes() *processor.Inputs {
+	return &processor.Inputs{Attributes: map[string]any{"requested_tenant": "prod-west", "namespace": "payments"}}
 }
 
 func writeHeaders(path string) processor.Headers {

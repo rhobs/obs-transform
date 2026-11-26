@@ -4,7 +4,7 @@ package api
 // API configures attribute inputs and tenant processing policies.
 type API struct {
 	DataSources  DataSources        `yaml:"data_sources"`
-	Alertmanager AlertmanagerConfig `yaml:"alertmanager"`
+	Alertmanager AlertmanagerConfig `yaml:"alertmanager,omitempty"`
 	Tenants      []Tenant           `yaml:"tenants"`
 }
 
@@ -16,6 +16,12 @@ type AlertmanagerConfig struct {
 // DataSources selects the metadata object used for request attributes.
 type DataSources struct {
 	Attributes AttributesSource `yaml:"attributes"`
+	JWT        *JWTSource       `yaml:"jwt,omitempty"`
+}
+
+// JWTSource selects Envoy's verified payload namespace.
+type JWTSource struct {
+	Namespace string `yaml:"namespace"`
 }
 
 // AttributesSource selects an attributes object and its tenant field.
@@ -29,6 +35,28 @@ type AttributesSource struct {
 type Tenant struct {
 	Name         string              `yaml:"name"`
 	Alertmanager *AlertmanagerPolicy `yaml:"alertmanager,omitempty"`
+	Prometheus   *PrometheusPolicy   `yaml:"prometheus,omitempty"`
+}
+
+// PrometheusPolicy applies an ordered pipeline to supported query endpoints.
+type PrometheusPolicy struct {
+	PathPrefixes []string      `yaml:"path_prefixes,omitempty"`
+	Policies     []QueryPolicy `yaml:"policies"`
+}
+
+type QueryPolicy struct {
+	Name     string           `yaml:"name"`
+	Match    string           `yaml:"match"`
+	Mode     string           `yaml:"mode,omitempty"`
+	Matchers []MatcherBinding `yaml:"matchers"`
+}
+
+// MatcherBinding retains repeated names and native Prometheus operators.
+type MatcherBinding struct {
+	Name          string  `yaml:"name"`
+	Operator      string  `yaml:"operator"`
+	Value         *string `yaml:"value,omitempty"`
+	FromAttribute string  `yaml:"from_attribute,omitempty"`
 }
 
 // AlertmanagerPolicy configures mounts and label constraints.
