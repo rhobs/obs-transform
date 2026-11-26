@@ -448,22 +448,52 @@ The HTTP server provides these endpoints:
 - `GET /livez`: Returns HTTP 200 while the HTTP server runs.
 - `GET /readyz`: Returns HTTP 200 when the service is ready and HTTP 503
   before serving or during shutdown.
-- `GET /metrics`: Exposes Go and process metrics, plus
-  `ext_proc_streams_total{code="..."}` for completed streams and
-  `ext_proc_messages_total{stage="..."}` for valid messages received.
+- `GET /metrics`: Exposes Go and process metrics, policy evaluations and
+  duration, and direct Alertmanager ownership lookup duration and outcomes.
 
-Envoy can cancel the gRPC stream after a successful HTTP exchange. Such
-streams increment `ext_proc_streams_total{code="Canceled"}`. This code
-alone does not indicate an HTTP request failure.
+Application metrics cover processing details that Envoy cannot observe:
 
-Logs use structured text on stderr. Debug logs contain stream status
-codes. Logs and metric labels omit headers, bodies, and identity values.
+| Metric | Labels | Purpose |
+| --- | --- | --- |
+| `ext_proc_policy_evaluations_total` | `tenant`, `policy`, `outcome` | Policy executions, including nonmatches and failures. |
+| `ext_proc_policy_duration_seconds` | `tenant`, `policy` | Time spent evaluating and applying each policy. |
+| `ext_proc_alertmanager_lookup_duration_seconds` | `outcome` | Time spent in direct silence ownership checks; histogram counts give lookup totals. |
+
+Policy outcomes are `applied`, `not_matched`, `evaluation_error`,
+`attribute_error`, `matcher_error`, or `jwt_error`. Lookup outcomes are
+`owned`, `foreign`, `not_found`, `invalid_id`, `timeout`, or `error`.
+Tenant and policy labels come from configuration. Metric labels never
+contain query text, request paths, resource IDs, or resolved matcher values.
+The previous `ext_proc_streams_total` and `ext_proc_messages_total` counters
+have been removed. Use Envoy's ext_proc, HTTP, and cluster statistics for
+stream/message counts, transport failures, HTTP statuses, and overall latency.
+See [Envoy's ext_proc statistics](https://www.envoyproxy.io/docs/envoy/v1.39.4/configuration/http/http_filters/ext_proc_filter#statistics).
+
+Logs use slog structured text on stderr. Startup and shutdown are info;
+routine processing, policy results, expected client rejections, and ownership
+lookups are debug. Server rejections are error; malformed verified JWT
+metadata and unexpected gRPC stream failures are warning. Normal Envoy
+stream cancellation stays at debug.
+Logs include configured tenant names and trace/span IDs when available.
+Logs omit query text, headers, bodies, and identity metadata.
 Tracing is optional; `-otlp-endpoint=http://collector:4317` enables plaintext
 OTLP/gRPC, while an HTTPS endpoint enables TLS. Spans preserve incoming
 W3C trace context and describe processing stages, mutation outcomes, and
-silence ownership lookups. They include configured tenant names and enforced
-label counts, without recording query text, request bodies, headers, or claim values.
-Prometheus policy spans include configured policy names and match results.
+silence ownership lookups. Each `prometheus.rewrite_query` span contains
+ordered `prometheus.policy.<name>` children with these attributes:
+
+- `tenant.name`, `policy.name`, `policy.index` (zero-based), and `policy.mode`.
+- `policy.evaluated`, `policy.matched` when a Boolean result is available,
+  and `policy.outcome`. Evaluation errors are distinct from nonmatches.
+- `promql.before`, `promql.after`, and `promql.changed` for that step.
+- `prometheus.enforced_labels` and `prometheus.selectors` counts.
+
+PromQL snapshots include caller and resolved matcher values as part of the
+query. JWT payloads, request headers, and separate identity metadata are not
+exported. A nonmatch retains the same before/after query; a failure records
+the unchanged input and stops the pipeline. Requests with unsampled parents
+remain unsampled. Alertmanager spans retain label counts and ownership
+outcomes without recording alert or silence contents.
 SIGINT and SIGTERM stop readiness and allow up to five seconds for active
 streams to finish. The server then forces remaining gRPC streams to stop.
 
