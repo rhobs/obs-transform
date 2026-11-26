@@ -52,9 +52,10 @@ func Run(ctx context.Context, config Config, metrics *observability.Metrics, ser
 }
 
 func newApp(metrics *observability.Metrics, service extprocv3.ExternalProcessorServer) *app {
-	application := &app{grpcServer: grpc.NewServer(grpc.StatsHandler(otelgrpc.NewServerHandler(
+	handler := otelgrpc.NewServerHandler(
 		otelgrpc.WithPropagators(propagation.TraceContext{}),
-	)))}
+	)
+	application := &app{grpcServer: grpc.NewServer(grpc.StatsHandler(handler))}
 	extprocv3.RegisterExternalProcessorServer(application.grpcServer, service)
 
 	mux := http.NewServeMux()
@@ -88,7 +89,10 @@ func (a *app) serve(ctx context.Context, grpcListener, httpListener net.Listener
 		results <- serveResult{component: "HTTP", err: a.httpServer.Serve(httpListener)}
 	}()
 	a.ready.Store(true)
-	slog.InfoContext(ctx, "ext_proc server listening", "grpc", grpcListener.Addr(), "http", httpListener.Addr())
+	slog.InfoContext(ctx, "ext_proc server listening",
+		"grpc", grpcListener.Addr(),
+		"http", httpListener.Addr(),
+	)
 
 	var first *serveResult
 	select {

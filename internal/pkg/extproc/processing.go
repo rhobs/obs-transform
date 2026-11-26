@@ -6,14 +6,12 @@ import (
 	"strconv"
 	"strings"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
-
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	modev3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 
+	"obs_ext_proc/internal/pkg/observability"
 	"obs_ext_proc/internal/pkg/processor"
 )
 
@@ -23,7 +21,7 @@ type processing struct {
 	tenant  string
 }
 
-func (p *processing) apply(ctx context.Context, request *extprocv3.ProcessingRequest, response *extprocv3.ProcessingResponse, config Config) *extprocv3.ProcessingResponse {
+func (p *processing) apply(ctx context.Context, request *extprocv3.ProcessingRequest, response *extprocv3.ProcessingResponse, config Config, metrics *observability.Metrics) *extprocv3.ProcessingResponse {
 	if headers := request.GetRequestHeaders(); headers != nil {
 		if p.started {
 			return immediate(http.StatusBadRequest, "Repeated request headers")
@@ -32,8 +30,8 @@ func (p *processing) apply(ctx context.Context, request *extprocv3.ProcessingReq
 		tenant, inputs := resolveInputs(config, request)
 		if _, configured := config.Processors[tenant]; configured {
 			p.tenant = tenant
-			trace.SpanFromContext(ctx).SetAttributes(attribute.String("tenant.name", tenant))
 		}
+		ctx = observability.WithRequest(ctx, metrics, p.tenant)
 		input := processor.Headers{
 			Method: header(headers, ":method"), Path: header(headers, ":path"),
 			ContentType: header(headers, "content-type"), ContentEncoding: header(headers, "content-encoding"),
@@ -49,9 +47,7 @@ func (p *processing) apply(ctx context.Context, request *extprocv3.ProcessingReq
 		}
 	}
 	if body := request.GetRequestBody(); body != nil {
-		if p.tenant != "" {
-			trace.SpanFromContext(ctx).SetAttributes(attribute.String("tenant.name", p.tenant))
-		}
+		ctx = observability.WithRequest(ctx, metrics, p.tenant)
 		if !p.started {
 			return immediate(http.StatusBadRequest, "Request headers are required")
 		}

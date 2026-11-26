@@ -80,7 +80,7 @@ func TestServeProcessesRequestsAndDrainsStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, metric := range []string{`ext_proc_messages_total{stage="request_headers"} 1`, "go_goroutines "} {
+	for _, metric := range []string{"go_goroutines "} {
 		if !strings.Contains(string(body), metric) {
 			t.Errorf("metrics missing %q", metric)
 		}

@@ -6,10 +6,10 @@ import (
 	"errors"
 	"net/url"
 
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
@@ -35,10 +35,11 @@ func NewTracing(ctx context.Context, endpoint string) (*sdktrace.TracerProvider,
 		_ = connection.Close()
 		return nil, nil, err
 	}
+	service := resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName("obs-ext-proc"))
 	provider := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample())),
-		sdktrace.WithResource(resource.NewWithAttributes("", attribute.String("service.name", "obs-ext-proc"))),
+		sdktrace.WithResource(service),
 	)
 	return provider, func(ctx context.Context) error {
 		return errors.Join(provider.Shutdown(ctx), connection.Close())

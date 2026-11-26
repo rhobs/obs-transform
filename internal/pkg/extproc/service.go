@@ -1,17 +1,14 @@
 package extproc
 
 import (
+	"context"
 	"errors"
 	"io"
-	"log/slog"
-	"strings"
-
-	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
-	otelcodes "go.opentelemetry.io/otel/codes"
+	"time"
 
 	modev3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
+	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -39,14 +36,15 @@ func NewService(metrics *observability.Metrics, config Config) *Service {
 }
 
 // Process applies tenant policies while preserving per-stream state.
-func (s *Service) Process(stream extprocv3.ExternalProcessor_ProcessServer) (result error) {
-	defer func() {
-		code := status.Code(result).String()
-		s.metrics.ObserveStream(code)
-		slog.DebugContext(stream.Context(), "processing stream closed", "code", code)
-	}()
-
+func (s *Service) Process(stream extprocv3.ExternalProcessor_ProcessServer) error {
 	var state processing
+	err := s.processStream(stream, &state)
+	ctx := observability.WithRequest(stream.Context(), s.metrics, state.tenant)
+	logStream(ctx, err)
+	return err
+}
+
+func (s *Service) processStream(stream extprocv3.ExternalProcessor_ProcessServer, state *processing) error {
 	for {
 		request, err := stream.Recv()
 		if errors.Is(err, io.EOF) {
@@ -65,28 +63,10 @@ func (s *Service) Process(stream extprocv3.ExternalProcessor_ProcessServer) (res
 		if err != nil {
 			return err
 		}
-		s.metrics.ObserveMessage(stage)
 		if request.GetObservabilityMode() {
 			continue
 		}
-		if len(s.config.Processors) != 0 {
-			ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/extproc").Start(stream.Context(), "ext_proc."+stage)
-			response = state.apply(ctx, request, response, s.config)
-			outcome := "pass_through"
-			if immediate := response.GetImmediateResponse(); immediate != nil {
-				outcome = "rejected"
-				span.SetAttributes(attribute.Int("http.response.status_code", int(immediate.GetStatus().GetCode())))
-				span.SetStatus(otelcodes.Error, strings.TrimSpace(string(immediate.Body)))
-			} else if response.GetRequestHeaders().GetResponse().GetHeaderMutation() != nil {
-				outcome = "headers_mutated"
-			} else if response.GetRequestBody().GetResponse().GetBodyMutation() != nil {
-				outcome = "body_mutated"
-			} else if state.request != nil {
-				outcome = "matched"
-			}
-			span.SetAttributes(attribute.String("ext_proc.outcome", outcome))
-			span.End()
-		}
+		response = s.processMessage(stream.Context(), stage, request, response, state)
 		if err := stream.Send(response); err != nil {
 			return err
 		}
@@ -94,6 +74,20 @@ func (s *Service) Process(stream extprocv3.ExternalProcessor_ProcessServer) (res
 			return nil
 		}
 	}
+}
+
+func (s *Service) processMessage(ctx context.Context, stage string, request *extprocv3.ProcessingRequest, response *extprocv3.ProcessingResponse, state *processing) *extprocv3.ProcessingResponse {
+	ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/extproc").Start(ctx, "ext_proc."+stage)
+	defer span.End()
+
+	started := time.Now()
+	if len(s.config.Processors) != 0 {
+		response = state.apply(ctx, request, response, s.config, s.metrics)
+	}
+	elapsed := time.Since(started)
+	ctx = observability.WithRequest(ctx, s.metrics, state.tenant)
+	recordMessage(ctx, span, stage, response, state.request != nil, elapsed)
+	return response
 }
 
 func passThrough(request *extprocv3.ProcessingRequest) (*extprocv3.ProcessingResponse, string, error) {
