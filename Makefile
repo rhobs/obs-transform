@@ -1,6 +1,7 @@
 GO ?= go
 DOCKER ?= docker
 IMAGE ?= obs-ext-proc:e2e
+E2E_PACKAGES ?= ./e2e/...
 COMPOSE ?= $(DOCKER) compose
 PLAYGROUND_IMAGE ?= obs-ext-proc:playground
 PLAYGROUND_PORT ?= 8443
@@ -13,7 +14,7 @@ fmt:
 	$(GO) fmt ./...
 
 lint:
-	test -z "$$(gofmt -l cmd internal pkg playground)"
+	test -z "$$(gofmt -l cmd e2e internal pkg playground)"
 	$(GO) vet -tags=integration ./...
 
 build:
@@ -29,11 +30,10 @@ test:
 test-race:
 	$(GO) test -race ./...
 
-test-integration:
-	$(GO) test -tags=integration -count=1 -v ./internal/pkg/server
+test-integration: test-e2e
 
 test-e2e: image-build
-	OBS_EXT_PROC_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v ./internal/pkg/e2e
+	OBS_EXT_PROC_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v $(E2E_PACKAGES)
 
 test-playground: image-build
 	OBS_EXT_PROC_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v ./playground

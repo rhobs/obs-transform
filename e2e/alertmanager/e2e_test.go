@@ -1,16 +1,16 @@
 //go:build integration
 
-package e2e
+package alertmanager
 
 import "testing"
 
-func TestE2E(t *testing.T) {
+func TestAlertmanagerE2E(t *testing.T) {
 	s := startSuite(t)
-	s.prodToken = s.token(t, "prod")
-	s.prod = s.api(t, s.proxy, s.prodToken)
-	s.staging = s.api(t, s.proxy, s.token(t, "staging"))
-	s.otherNamespace = s.api(t, s.proxy, s.token(t, "other-namespace"))
-	s.direct = s.api(t, s.backend, "")
+	s.prodToken = s.Token(t, "prod")
+	s.prod = s.api(t, s.Proxy, s.prodToken)
+	s.staging = s.api(t, s.Proxy, s.Token(t, "staging"))
+	s.otherNamespace = s.api(t, s.Proxy, s.Token(t, "other-namespace"))
+	s.direct = s.api(t, s.Backend, "")
 
 	t.Run("authentication", s.testAuthentication)
 	t.Run("alert labels", s.testAlertLabels)

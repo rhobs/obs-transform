@@ -1,6 +1,6 @@
 //go:build integration
 
-package e2e
+package alertmanager
 
 import (
 	"reflect"
@@ -76,7 +76,7 @@ func (s *suite) testAlertIsolation(t *testing.T) {
 			})
 		})
 	}
-	spoofed := s.api(t, s.proxy, s.prodToken, "X-Tenant-Id", "staging", "X-Namespace", "other")
+	spoofed := s.api(t, s.Proxy, s.prodToken, "X-Tenant-Id", "staging", "X-Namespace", "other")
 	wantNames(t, getAlerts(t, spoofed, `e2e_case="isolation"`), "ProdOnly")
 }
 

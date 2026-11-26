@@ -1,0 +1,63 @@
+data_sources:
+  jwt:
+    namespace: envoy.filters.http.jwt_authn
+  attributes:
+    namespace: envoy.filters.http.jwt_authn
+    key: claims
+    tenant: tenant_id
+tenants:
+  - name: prod-west
+    prometheus:
+      path_prefixes: ["", /metrics]
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - {name: tenant, operator: "=", value: prod-west}
+            - {name: namespace, operator: "=", from_attribute: namespace}
+        - name: environment-scope
+          match: 'attributes.environment != "all"'
+          matchers:
+            - {name: environment, operator: "=", from_attribute: environment}
+        - name: verified-request
+          match: >-
+            has(jwt.iss) && jwt.iss in ["http://oauth2:8080/e2e", "http://oauth2:8080/partner"] &&
+            envoy.request.method in ["GET", "POST"] &&
+            (envoy.request.url_path.startsWith("/metrics/") || envoy.request.url_path.startsWith("/api/")) &&
+            envoy.request.host != "" && envoy.source.address != "" &&
+            attributes.tenant_id == "prod-west"
+          matchers:
+            - {name: verified, operator: "=", value: "yes"}
+        - name: replica-pattern
+          match: 'has(attributes.replica_pattern)'
+          matchers:
+            - {name: replica, operator: "=~", from_attribute: replica_pattern}
+        - name: replica-exclusion
+          match: 'has(attributes.replica_exclude)'
+          matchers:
+            - {name: replica, operator: "!=", from_attribute: replica_exclude}
+        - name: replica-negative-pattern
+          match: 'has(attributes.replica_negative)'
+          matchers:
+            - {name: replica, operator: "!~", from_attribute: replica_negative}
+        - name: empty-replica
+          match: 'has(attributes.empty_replica) && attributes.empty_replica == true'
+          matchers:
+            - {name: replica, operator: "=", value: ""}
+  - name: staging
+    prometheus:
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - {name: tenant, operator: "=", value: staging}
+            - {name: namespace, operator: "=", from_attribute: namespace}
+  - name: bypass
+    prometheus:
+      policies:
+        - name: nonmatch
+          match: 'false'
+          matchers:
+            - {name: tenant, operator: "=", value: unused}

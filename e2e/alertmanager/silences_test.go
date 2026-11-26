@@ -1,6 +1,6 @@
 //go:build integration
 
-package e2e
+package alertmanager
 
 import (
 	"reflect"
@@ -31,7 +31,7 @@ func (s *suite) testSilenceLifecycle(t *testing.T) {
 	if actual := getSilence(t, s.prod, id); !reflect.DeepEqual(actual, stored) {
 		t.Error("owned silence read differs from the backend")
 	}
-	s.request(t, s.proxy, "HEAD", "/api/v2/silence/"+id, s.prodToken, "").wantStatus(t, 405)
+	s.Request(t, s.Proxy, "HEAD", "/api/v2/silence/"+id, s.prodToken, "").WantStatus(t, 405)
 
 	update := &models.PostableSilence{ID: id, Silence: stored.Silence}
 	update.Comment = pointer("updated silence")
@@ -84,7 +84,7 @@ func (s *suite) testSilenceOwnership(t *testing.T) {
 			update.ID = test.id
 			_, err = s.prod.Silence.PostSilences(silence.NewPostSilencesParamsWithContext(t.Context()).WithSilence(update))
 			wantErrorStatus(t, err, 404)
-			s.request(t, s.proxy, "HEAD", "/api/v2/silence/"+test.id, s.prodToken, "").wantStatus(t, 404)
+			s.Request(t, s.Proxy, "HEAD", "/api/v2/silence/"+test.id, s.prodToken, "").WantStatus(t, 404)
 			if before != nil && !reflect.DeepEqual(getSilence(t, s.direct, test.id), before) {
 				t.Error("denied operation changed a stored silence")
 			}

@@ -8,7 +8,6 @@ require (
 	github.com/go-openapi/runtime v0.33.3
 	github.com/go-openapi/strfmt v0.27.4
 	github.com/golang/snappy v1.0.0
-	github.com/mccutchen/go-httpbin/v2 v2.26.0
 	github.com/moby/moby/api v1.56.1
 	github.com/prometheus-community/prom-label-proxy v0.16.2
 	github.com/prometheus/alertmanager v0.35.0

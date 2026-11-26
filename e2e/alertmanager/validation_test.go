@@ -1,6 +1,6 @@
 //go:build integration
 
-package e2e
+package alertmanager
 
 import (
 	"strings"
@@ -39,7 +39,7 @@ func (s *suite) testRequestValidation(t *testing.T) {
 		{"ambiguous silence ID", "/api/v2/silences", `{"ID":"11111111-1111-4111-8111-111111111111"}`, nil, 400},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			s.request(t, s.proxy, "POST", test.path, s.prodToken, test.body, test.headers...).wantStatus(t, test.status)
+			s.Request(t, s.Proxy, "POST", test.path, s.prodToken, test.body, test.headers...).WantStatus(t, test.status)
 		})
 	}
 	wantNames(t, getAlerts(t, s.direct, `alertname="MustNotBeStored"`))
@@ -47,17 +47,17 @@ func (s *suite) testRequestValidation(t *testing.T) {
 		_, err := s.prod.Alert.GetAlerts(alert.NewGetAlertsParamsWithContext(t.Context()).WithFilter([]string{filter}))
 		wantErrorStatus(t, err, 400)
 	}
-	s.request(t, s.proxy, "GET", "/api/v2/alerts?filter=%ZZ", s.prodToken, "").wantStatus(t, 400)
-	unbuffered := s.api(t, s.unbuffered, s.prodToken)
+	s.Request(t, s.Proxy, "GET", "/api/v2/alerts?filter=%ZZ", s.prodToken, "").WantStatus(t, 400)
+	unbuffered := s.api(t, s.Unbuffered, s.prodToken)
 	_, err := unbuffered.Alert.PostAlerts(alert.NewPostAlertsParamsWithContext(t.Context()).WithAlerts([]*models.PostableAlert{newAlert("UnbufferedRejected")}))
 	wantErrorStatus(t, err, 500)
 	wantNames(t, getAlerts(t, s.direct, `alertname="UnbufferedRejected"`))
 	for _, path := range []string{"/api/v2/alerts", "/api/v2/alerts/groups", "/api/v2/silences"} {
-		backend := s.request(t, s.backend, "HEAD", path, "", "")
-		backend.wantStatus(t, 405)
-		actual := s.request(t, s.proxy, "HEAD", path, s.prodToken, "")
-		actual.wantStatus(t, backend.status)
-		if len(actual.body) != 0 {
+		backend := s.Request(t, s.Backend, "HEAD", path, "", "")
+		backend.WantStatus(t, 405)
+		actual := s.Request(t, s.Proxy, "HEAD", path, s.prodToken, "")
+		actual.WantStatus(t, backend.Status)
+		if len(actual.Body) != 0 {
 			t.Error("HEAD response contains a body")
 		}
 	}

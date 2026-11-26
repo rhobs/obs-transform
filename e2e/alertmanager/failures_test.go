@@ -1,6 +1,6 @@
 //go:build integration
 
-package e2e
+package alertmanager
 
 import (
 	"strings"
@@ -14,9 +14,9 @@ import (
 func (s *suite) testProbes(t *testing.T) {
 	postAlerts(t, s.prod, newAlert("MetricsProbe"))
 	for _, path := range []string{"/livez", "/readyz", "/metrics"} {
-		result := s.request(t, s.probes, "GET", path, "", "")
-		result.wantStatus(t, 200)
-		if path == "/metrics" && (!strings.Contains(string(result.body), "ext_proc_streams_total{") || !strings.Contains(string(result.body), `ext_proc_messages_total{stage="request_body"}`)) {
+		result := s.Request(t, s.Probes, "GET", path, "", "")
+		result.WantStatus(t, 200)
+		if path == "/metrics" && (!strings.Contains(string(result.Body), "ext_proc_streams_total{") || !strings.Contains(string(result.Body), `ext_proc_messages_total{stage="request_body"}`)) {
 			t.Error("processing metrics are missing")
 		}
 	}

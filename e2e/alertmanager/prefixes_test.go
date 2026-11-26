@@ -1,6 +1,6 @@
 //go:build integration
 
-package e2e
+package alertmanager
 
 import (
 	"testing"
@@ -84,6 +84,6 @@ func (s *suite) testPathPrefixes(t *testing.T) {
 		_, err = create.Silence.PostSilences(silence.NewPostSilencesParamsWithContext(t.Context()).WithSilence(update))
 		wantErrorStatus(t, err, 404)
 	}
-	s.request(t, s.prefixed, "POST", "/api/v2/alerts", s.prodToken, "{").wantStatus(t, 400)
-	s.request(t, s.prefixed, "GET", "/api/v2/silences?filter=invalid", s.prodToken, "").wantStatus(t, 400)
+	s.Request(t, s.prefixed, "POST", "/api/v2/alerts", s.prodToken, "{").WantStatus(t, 400)
+	s.Request(t, s.prefixed, "GET", "/api/v2/silences?filter=invalid", s.prodToken, "").WantStatus(t, 400)
 }

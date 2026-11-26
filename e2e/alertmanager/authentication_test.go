@@ -1,6 +1,6 @@
 //go:build integration
 
-package e2e
+package alertmanager
 
 import (
 	"encoding/base64"
@@ -26,12 +26,12 @@ func (s *suite) testAuthentication(t *testing.T) {
 		{"missing token", "", 401},
 		{"malformed token", "invalid", 401},
 		{"tampered claims", strings.Join(parts, "."), 401},
-		{"wrong audience", s.token(t, "wrong-audience"), 403},
-		{"wrong issuer", s.token(t, "prod", "another-issuer:8080"), 401},
-		{"expired token", s.token(t, "expired"), 401},
+		{"wrong audience", s.Token(t, "wrong-audience"), 403},
+		{"wrong issuer", s.Token(t, "prod", "another-issuer:8080"), 401},
+		{"expired token", s.Token(t, "expired"), 401},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			client := s.api(t, s.proxy, test.token, "X-Tenant-Id", "prod-west", "X-Namespace", "payments")
+			client := s.api(t, s.Proxy, test.token, "X-Tenant-Id", "prod-west", "X-Namespace", "payments")
 			_, err := client.Alert.GetAlerts(alert.NewGetAlertsParamsWithContext(t.Context()))
 			wantErrorStatus(t, err, test.status)
 			_, err = client.General.GetStatus(general.NewGetStatusParamsWithContext(t.Context()))
@@ -45,7 +45,7 @@ func (s *suite) testAuthentication(t *testing.T) {
 func (s *suite) testRequiredAttributes(t *testing.T) {
 	for _, identity := range []string{"missing-namespace", "empty-namespace", "invalid-namespace"} {
 		t.Run(identity, func(t *testing.T) {
-			client := s.api(t, s.proxy, s.token(t, identity))
+			client := s.api(t, s.Proxy, s.Token(t, identity))
 			_, err := client.Alert.GetAlerts(alert.NewGetAlertsParamsWithContext(t.Context()))
 			wantErrorStatus(t, err, 403)
 			_, err = client.Alert.PostAlerts(alert.NewPostAlertsParamsWithContext(t.Context()).WithAlerts([]*models.PostableAlert{newAlert("RejectedAttributes")}))
@@ -62,7 +62,7 @@ func (s *suite) testRequiredAttributes(t *testing.T) {
 func (s *suite) testPassthrough(t *testing.T) {
 	for _, identity := range []string{"unknown-tenant", "missing-tenant", "invalid-tenant"} {
 		t.Run(identity, func(t *testing.T) {
-			client := s.api(t, s.proxy, s.token(t, identity))
+			client := s.api(t, s.Proxy, s.Token(t, identity))
 			name := "Passthrough-" + identity
 			value := newAlert(name)
 			value.Labels["tenant"] = "unchanged"
@@ -82,14 +82,14 @@ func (s *suite) testPassthrough(t *testing.T) {
 		{"POST", "/api/v2/unknown"}, {"DELETE", "/api/v2/silence/invalid"},
 	} {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
-			backend := s.request(t, s.backend, test.method, test.path, "", "")
-			result := s.request(t, s.proxy, test.method, test.path, s.prodToken, "")
-			result.wantStatus(t, backend.status)
-			if backend.status == 405 {
-				backend.body = normalizeMethodError(t, backend.body)
-				result.body = normalizeMethodError(t, result.body)
+			backend := s.Request(t, s.Backend, test.method, test.path, "", "")
+			result := s.Request(t, s.Proxy, test.method, test.path, s.prodToken, "")
+			result.WantStatus(t, backend.Status)
+			if backend.Status == 405 {
+				backend.Body = normalizeMethodError(t, backend.Body)
+				result.Body = normalizeMethodError(t, result.Body)
 			}
-			if string(result.body) != string(backend.body) {
+			if string(result.Body) != string(backend.Body) {
 				t.Error("unmatched operation response differs from Alertmanager")
 			}
 		})
