@@ -5,7 +5,7 @@ provide request manipulation for RHOBS authz and the auth gateway.
 
 Without a policy file, the server passes messages through. With
 `-api-config`, it applies tenant label policies to Alertmanager v2 reads
-and writes. Response messages pass through. The server consumes messages
+and writes and ordered CEL policies to Prometheus queries. Response messages pass through. The server consumes messages
 without a reply in observability mode; that mode does not enforce policies.
 
 Supported body modes are `NONE`, `BUFFERED`, `BUFFERED_PARTIAL`, and
@@ -27,7 +27,10 @@ internal/pkg/server/         Flags, listeners, probes, and shutdown
 internal/pkg/extproc/        Envoy mapping and tenant processor selection
 internal/pkg/processor/      Transport-independent processor interface
 internal/pkg/alertmanager/   Alertmanager processing, validation, and lookups
+internal/pkg/prometheus/     PromQL parsing, policy pipelines, and mutations
+internal/pkg/expression/     Reusable Boolean CEL compilation and evaluation
 internal/pkg/observability/  Structured logging and Prometheus metrics
+e2e/                        Docker E2E tests with real backends and mock OAuth
 pkg/api/                    Tenant policy types and YAML validation
 example.api.yaml            Example tenant policy configuration
 ```
@@ -41,7 +44,7 @@ The binary injects the processors into the ext_proc service and closes the
 backend once the server has stopped. The server receives the configured
 service and manages listeners and shutdown.
 
-The `processor.Processor` interface accepts headers and string attributes,
+The `processor.Processor` interface accepts headers and structured request inputs,
 then returns a request processor and a mutation or rejection. Returning a nil
 request with no rejection means the API, method, or path does not match.
 Request processors handle subsequent bodies and keep state for one request.
@@ -61,7 +64,7 @@ API client, without running prom-label-proxy's HTTP handlers.
 ## Tenant policy API
 
 [example.api.yaml](example.api.yaml) defines an attributes source and
-Alertmanager label policies for two tenants. Set `-api-config` to load a
+Prometheus and Alertmanager policies for two tenants. Set `-api-config` to load a
 policy file once at startup. Invalid configuration prevents either listener
 from opening. Replace the metadata placeholders before using this example.
 
@@ -138,10 +141,11 @@ unchanged, including whitespace. Quote numeric or Boolean text, such as
 `value: "123"` or `value: "true"`; YAML numbers and Booleans are rejected.
 
 Configuration requires an attributes source with `namespace`, `key`, and
-`tenant` settings, a global Alertmanager `upstream` URL, and at least one
-tenant policy. Each tenant requires an Alertmanager policy with at least one
-label. Tenant names are unique across the file. Label names are unique within
-a policy. Names, namespaces, field references, and path components must be
+`tenant` settings and at least one tenant policy. Each tenant configures
+Prometheus, Alertmanager, or both. Alertmanager policies require a global
+Alertmanager `upstream` URL and at least one label. Prometheus-only
+configurations need no upstream. Tenant names are unique across the file.
+Alertmanager label names are unique within a policy. Names, namespaces, field references, and path components must be
 nonempty and have no surrounding whitespace or control characters. Attribute
 values are supplied at request time and are not validated against a separate
 configuration registry.
@@ -214,8 +218,8 @@ An Alertmanager policy applies to all these label-bearing operations:
 | `GET/HEAD /api/v2/silence/{id}` | Check ownership before forwarding the read. |
 | `DELETE /api/v2/silence/{id}` | Check ownership before forwarding expiration. |
 
-The integration test below shows client requests and the resulting filters,
-alert labels, and silence matchers for each supported operation.
+The Docker E2E suite checks alert labels, filters, and silence matchers
+against the real Alertmanager for each supported operation.
 
 For a matched silence read, expiration, or update, the processor first reads
 the existing silence from `upstream`. Every configured label must have an
@@ -258,27 +262,78 @@ Error responses use generic messages. Logs omit attributes, filters, and
 body content. The processor does not validate the complete Alertmanager
 schema; the backend still validates timestamps and other required fields.
 
-## Alertmanager integration test
+## Prometheus query policies
 
-[envoy_integration_test.go](internal/pkg/server/envoy_integration_test.go)
-shows the complete Envoy -> ext_proc -> go-httpbin flow. It supplies fixed
-test attributes and checks transformations, ownership decisions, and
-passthrough behavior. A local mock supplies ownership lookup responses.
-Configurations are owned by the server package in its testdata directory.
+Configure ordered policies under `tenants[].prometheus.policies`, as shown
+in [example.api.yaml](example.api.yaml).
+Each policy has a unique `name`, a Boolean CEL `match`,
+an optional `mode` (default `append`), and a nonempty `matchers` list.
+Matchers support `=`, `!=`, `=~`, and `!~`, with exactly one literal `value`
+or string `from_attribute`. Empty string values and repeated label names
+are valid. Literal regex patterns are checked at startup; attribute-backed
+patterns are checked when a matching policy resolves them.
 
-With Envoy installed, run:
+The processor parses each query once and applies every matching policy in
+order to every vector selector. `append` preserves existing matchers;
+`replace` removes all matchers for names supplied by that policy before
+adding its complete matcher list. A later replacement can remove matchers
+added by an earlier policy. Only identical name/operator/value triples are
+deduplicated. Contradictory valid matchers retain Prometheus semantics.
+A nonmatch leaves the current query unchanged; errors reject the entire
+request without forwarding an intermediate result.
 
-```sh
-make test-integration
+CEL has exactly three roots: `attributes`, `jwt`, and `envoy`, each a
+`map(string, dyn)`. Nested objects, lists, and scalar types are preserved.
+Use guards such as `has(jwt.iss)` for optional fields and brackets for
+literal dotted keys. Tenant selection and `from_attribute` still read
+literal top-level keys and require strings. CEL cannot inspect query text,
+selectors, or earlier policy results. Programs are compiled at startup and
+limited to 10,000 evaluation cost units per policy per request.
+
+The optional `data_sources.jwt.namespace` identifies verified JWT metadata
+from Envoy's JWT filter. The adapter unwraps exactly one provider payload
+as `jwt`; no JWT binds an empty map. Policies referencing `jwt` require
+this source. Tokens are verified by the gateway, and ext_proc never decodes
+Authorization headers. Malformed verified payloads reject matched requests
+using JWT policies.
+
+Native properties come from `ProcessingRequest.attributes`, independently
+of metadata sources. Configure Envoy's ext_proc filter to forward properties
+used by policies, for example:
+
+```yaml
+request_attributes:
+  - request.method
+  - request.url_path
+  - request.host
+  - connection.requested_server_name
+  - source.address
 ```
 
-Verbose test output shows each client request and httpbin's echoed response.
-The test starts and stops its own servers and Envoy on loopback ports. It
-uses Go and Envoy; a running Alertmanager or gateway is not required.
+These become `envoy.request.method`, `envoy.request.url_path`, and so on.
+The URL path retains the frontend mount prefix and excludes the query
+string. TLS SNI is `envoy.connection.requested_server_name`. Unavailable
+properties are absent and require guards if optional.
 
-The source and label types can also support future Prometheus label-based
-access control. Prometheus policies and query rewriting will be added in
-a separate step; no placeholder `prometheus` configuration is accepted yet.
+Supported operations are `GET` and `POST` on `/api/v1/query` and
+`/api/v1/query_range`, relative to the tenant's `prometheus.path_prefixes`.
+Prefix defaults, validation, and path preservation match Alertmanager.
+Resolve exactly one nonempty `query` across URL and form parameters.
+POST bodies require `application/x-www-form-urlencoded`, no compression,
+and Envoy `BUFFERED` mode. A bodyless POST may carry its query in the URL.
+The incoming and transformed body limits are 1 MiB. Other parameters are
+preserved, and body mutations update content length. Envoy must retain the
+selected route when query parameters change.
+
+Malformed queries, duplicate or missing query parameters, and `info()`
+return `400`. Missing or non-string matcher attributes return `403`.
+Unsupported body types or encodings return `415`; oversized bodies return
+`413`. CEL errors, cost exhaustion, invalid resolved regex patterns, and
+incorrect POST body modes return generic `500` responses. Unknown tenants,
+unconfigured APIs, and unsupported methods or paths pass through. The
+gateway owns authorization and route exposure.
+
+See [the design](docs/prometheus-cel-policies.md) for the full policy contract.
 
 ## Container E2E tests
 
@@ -292,7 +347,7 @@ This builds the service image, starts an isolated Docker network, and runs:
 
 ```text
 mock-oauth2-server -> signed test JWTs
-Alertmanager Go client -> Envoy jwt_authn -> ext_proc -> Alertmanager
+Go API clients -> Envoy jwt_authn -> ext_proc -> Alertmanager / Prometheus
 ```
 
 Envoy fetches the mock issuer's JWKS and verifies signatures, issuer,
@@ -310,10 +365,22 @@ malformed bodies, body limits, and unsupported methods. Failure cases stop
 the suite's own Alertmanager and processor containers to check lookup errors
 and Envoy's failure behavior.
 
-Images use fixed version tags. Envoy, Alertmanager, and the Go
+A separate Prometheus stack enables the remote-write receiver, seeds
+distinguishable series, and verifies them directly and through Envoy using
+the Prometheus Go API client. It checks returned series, values, and range
+timestamps, plus authentication failures against the mock OAuth server.
+It covers root and prefixed paths, GET and POST, range queries, two JWT issuers, native
+Envoy properties, ordered constraints, regex and negative matchers, missing
+labels, and errors. Envoy counters verify rejected requests never reach
+Prometheus. Both stacks run under `make test-e2e`.
+
+Images use fixed version tags. Envoy, Alertmanager, Prometheus, and the Go
 builder come from `docker.io`; mock-oauth2-server comes from its published
-`ghcr.io/navikt/mock-oauth2-server` image. Fixtures live in
-[internal/pkg/e2e/testdata](internal/pkg/e2e/testdata). Testcontainers chooses
+`ghcr.io/navikt/mock-oauth2-server` image. Backend suites and fixtures live
+under [e2e/alertmanager](e2e/alertmanager) and
+[e2e/prometheus](e2e/prometheus), each with its own `testdata` directory.
+Shared Docker, HTTP, and OAuth helpers live under `e2e/internal/testutil`.
+Testcontainers chooses
 host ports, waits for readiness, and removes containers and the network at
 the end, including after failures. The built service image remains available.
 
@@ -322,6 +389,8 @@ Build only, or choose a different local image tag:
 ```sh
 make image-build
 make test-e2e IMAGE=obs-ext-proc:local
+make test-e2e E2E_PACKAGES=./e2e/prometheus
+make test-e2e E2E_PACKAGES=./e2e/alertmanager
 ```
 
 The image runs a static binary as UID 65532 and includes CA certificates
@@ -331,7 +400,7 @@ module files. Runtime policy configuration is supplied separately.
 Docker must be running. The first run downloads the pinned images and Go
 dependencies. The suite uses the `integration` build tag, so ordinary
 `make test` and `make test-race` remain independent of Docker. The existing
-`make test-integration` target runs the local Envoy test in the server package.
+`make test-integration` target is an alias for `make test-e2e`.
 
 ## Browser playground
 
@@ -393,14 +462,15 @@ Tracing is optional; `-otlp-endpoint=http://collector:4317` enables plaintext
 OTLP/gRPC, while an HTTPS endpoint enables TLS. Spans preserve incoming
 W3C trace context and describe processing stages, mutation outcomes, and
 silence ownership lookups. They include configured tenant names and enforced
-label counts, without recording request bodies, headers, or claim values.
+label counts, without recording query text, request bodies, headers, or claim values.
+Prometheus policy spans include configured policy names and match results.
 SIGINT and SIGTERM stop readiness and allow up to five seconds for active
 streams to finish. The server then forces remaining gRPC streams to stop.
 
 ## Auth gateway integration
 
 The auth gateway currently configures `ext_authz` services. Its schema
-does not yet configure `ext_proc`. The integration test configures Envoy
+does not yet configure `ext_proc`. The E2E suites configure Envoy
 directly; gateway generator changes are a separate step.
 
 For request manipulation after authorization, place `ext_proc` after
@@ -414,7 +484,6 @@ without reviewing the access policy.
 ```sh
 make lint
 make test-race
-make test-integration
 make test-e2e
 make test-playground
 make build
@@ -432,8 +501,10 @@ construct backend configuration and label policies directly, without decoding
 server configuration. The ext_proc tests use stub processors to cover
 selection, metadata conversion, Envoy mutations, and rejection mapping.
 The binary has a test for configuration and wiring.
-Unit tests do not require Envoy, Alertmanager, or the gateway. The integration
-test uses a local Envoy binary and go-httpbin.
+Unit tests do not require Envoy, Alertmanager, Prometheus, or the gateway.
+The E2E suites use Docker for Envoy, real Alertmanager and Prometheus
+backends, and a mock OAuth server. The browser and tracing checks run
+separately with `make test-playground`.
 
 [protocol]:
   https://www.envoyproxy.io/docs/envoy/v1.39.4/api-v3/service/ext_proc/v3/external_processor.proto

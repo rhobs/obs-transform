@@ -1,5 +1,7 @@
 # Select the metadata object that contains tenant and caller attributes.
 data_sources:
+  jwt:
+    namespace: envoy.filters.http.jwt_authn
   attributes:
     namespace: REPLACE_WITH_FILTER_METADATA_NAMESPACE
     key: REPLACE_WITH_ATTRIBUTES_KEY
@@ -10,6 +12,72 @@ alertmanager:
 
 tenants:
   - name: prod-west
+    prometheus:
+      path_prefixes: ["", /metrics]
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              value: prod-west
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+        - name: environment-scope
+          match: 'attributes.environment != "all"'
+          mode: append
+          matchers:
+            - name: environment
+              operator: "="
+              from_attribute: environment
+
+        # Scope verified internal readers to the production clusters.
+        - name: internal-production-readers
+          match: >-
+            has(jwt.iss) &&
+            jwt.iss == "https://sso.example.com/realms/observability" &&
+            has(jwt.realm_access) && has(jwt.realm_access.roles) &&
+            jwt.realm_access.roles.exists(role,
+              role in ["production-reader", "observability-admin"])
+          matchers:
+            - name: cluster
+              operator: "=~"
+              value: prod-west-(primary|secondary)
+
+        # Nested objects and literal dotted keys use different access forms.
+        - name: platform-payments-workloads
+          match: >-
+            has(attributes.organization) &&
+            has(attributes.organization.id) &&
+            attributes.organization.id == "platform" &&
+            "service.name" in attributes &&
+            attributes["service.name"] == "payments-api"
+          matchers:
+            - name: job
+              operator: "=~"
+              value: payments-.*
+            - name: job
+              operator: "!~"
+              value: payments-(debug|canary).*
+
+        # Forward these native properties through Envoy's request_attributes.
+        - name: public-production-replicas
+          match: >-
+            attributes.environment == "production" &&
+            has(envoy.request) && has(envoy.request.method) &&
+            envoy.request.method in ["GET", "POST"] &&
+            has(envoy.request.url_path) &&
+            envoy.request.url_path.startsWith("/metrics/") &&
+            has(envoy.connection) &&
+            has(envoy.connection.requested_server_name) &&
+            envoy.connection.requested_server_name == "metrics.example.com"
+          matchers:
+            - name: replica
+              operator: "!="
+              value: rep-retired
+
     alertmanager:
       path_prefixes: ["", /alertmanager]
       labels:
@@ -21,6 +89,22 @@ tenants:
           value: production
 
   - name: staging
+    prometheus:
+      policies:
+        - name: staging-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              value: staging
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+            - name: environment
+              operator: "="
+              value: staging
+
     alertmanager:
       labels:
         - name: tenant
