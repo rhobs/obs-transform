@@ -7,12 +7,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"obs_ext_proc/internal/pkg/processor"
 	"obs_ext_proc/pkg/api"
@@ -45,15 +43,7 @@ func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Header
 		id := strings.TrimPrefix(apiPath, "/api/v2/silence/")
 		return request, request.checkOwnership(ctx, id)
 	case Filters:
-		_, span := otel.Tracer("obs_ext_proc/internal/pkg/alertmanager").Start(ctx, "alertmanager.enforce_filters")
-		defer span.End()
-		path, err := FilterPath(target, labels)
-		if err != nil {
-			span.SetStatus(codes.Error, "invalid filters")
-			return request, processor.Reject(http.StatusBadRequest, "Invalid Alertmanager filters")
-		}
-		span.SetAttributes(attribute.Int("alertmanager.enforced_labels", len(labels)))
-		return request, processor.Result{Path: path}
+		return request, request.processFilters(ctx, target)
 	default:
 		if !headers.Buffered {
 			return request, processor.Reject(http.StatusInternalServerError, "Alertmanager writes require BUFFERED request bodies")
@@ -79,23 +69,39 @@ type request struct {
 	wroteBody bool
 }
 
-func (r *request) ProcessBody(ctx context.Context, body []byte) (result processor.Result) {
-	if r.operation != Alerts && r.operation != Silence {
+func (r *request) processFilters(ctx context.Context, target *url.URL) processor.Result {
+	const operation = "alertmanager.enforce_filters"
+	ctx, span := otel.Tracer(tracerName).Start(ctx, operation)
+	defer span.End()
+
+	path, err := FilterPath(target, r.labels)
+	result := processor.Result{Path: path}
+	if err != nil {
+		result = processor.Reject(http.StatusBadRequest, "Invalid Alertmanager filters")
+	}
+	recordMutation(ctx, span, operation, result, len(r.labels))
+	return result
+}
+
+func (r *request) ProcessBody(ctx context.Context, body []byte) processor.Result {
+	var operation string
+	switch r.operation {
+	case Alerts:
+		operation = "alertmanager.enforce_alert_labels"
+	case Silence:
+		operation = "alertmanager.enforce_silence_matchers"
+	default:
 		return processor.Result{}
 	}
-	name := "alertmanager.enforce_alert_labels"
-	if r.operation == Silence {
-		name = "alertmanager.enforce_silence_matchers"
-	}
-	ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/alertmanager").Start(ctx, name,
-		trace.WithAttributes(attribute.Int("alertmanager.enforced_labels", len(r.labels))))
-	defer func() {
-		if result.Rejection != nil {
-			span.SetStatus(codes.Error, result.Rejection.Message)
-			span.SetAttributes(attribute.Int("http.response.status_code", result.Rejection.StatusCode))
-		}
-		span.End()
-	}()
+	ctx, span := otel.Tracer(tracerName).Start(ctx, operation)
+	defer span.End()
+
+	result := r.processBody(ctx, body)
+	recordMutation(ctx, span, operation, result, len(r.labels))
+	return result
+}
+
+func (r *request) processBody(ctx context.Context, body []byte) processor.Result {
 	if r.wroteBody {
 		return processor.Reject(http.StatusBadRequest, "Expected one buffered request body")
 	}
@@ -128,25 +134,32 @@ func (r *request) ProcessBody(ctx context.Context, body []byte) (result processo
 }
 
 func (r *request) checkOwnership(ctx context.Context, id string) processor.Result {
-	ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/alertmanager").Start(ctx, "alertmanager.check_silence_ownership")
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "alertmanager.check_silence_ownership")
 	defer span.End()
+
+	started := time.Now()
 	err := r.client.Check(ctx, id, r.labels)
-	if err != nil {
-		span.SetStatus(codes.Error, err.Error())
-	} else {
-		span.SetAttributes(attribute.Bool("alertmanager.ownership_verified", true))
-	}
+	elapsed := time.Since(started)
+	outcome, result := ownershipResult(err)
+
+	recordLookup(ctx, span, outcome, result, len(r.labels), elapsed)
+	return result
+}
+
+func ownershipResult(err error) (string, processor.Result) {
 	switch {
 	case err == nil:
-		return processor.Result{}
-	case errors.Is(err, ErrForeignSilence), errors.Is(err, ErrSilenceNotFound):
-		return processor.Reject(http.StatusNotFound, "Silence not found")
+		return "owned", processor.Result{}
+	case errors.Is(err, ErrForeignSilence):
+		return "foreign", processor.Reject(http.StatusNotFound, "Silence not found")
+	case errors.Is(err, ErrSilenceNotFound):
+		return "not_found", processor.Reject(http.StatusNotFound, "Silence not found")
 	case errors.Is(err, ErrInvalidSilenceID):
-		return processor.Reject(http.StatusBadRequest, "Invalid silence ID")
+		return "invalid_id", processor.Reject(http.StatusBadRequest, "Invalid silence ID")
 	case errors.Is(err, ErrLookupTimeout):
-		return processor.Reject(http.StatusGatewayTimeout, "Silence lookup timed out")
+		return "timeout", processor.Reject(http.StatusGatewayTimeout, "Silence lookup timed out")
 	default:
-		return processor.Reject(http.StatusBadGateway, "Silence lookup failed")
+		return "error", processor.Reject(http.StatusBadGateway, "Silence lookup failed")
 	}
 }
 

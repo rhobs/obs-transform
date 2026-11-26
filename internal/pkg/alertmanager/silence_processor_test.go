@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"obs_ext_proc/internal/pkg/observability"
 	"obs_ext_proc/internal/pkg/processor"
 )
 
@@ -24,15 +25,16 @@ func TestProcessorSilenceOperations(t *testing.T) {
 		backendStatus int
 		wantStatus    int
 		foreign       bool
+		outcome       string
 	}{
-		{"read", "GET", 200, 0, false},
-		{"read headers", "HEAD", 200, 0, false},
-		{"expire", "DELETE", 200, 0, false},
-		{"update", "POST", 200, 0, false},
-		{"read missing silence", "GET", 404, 404, false},
-		{"update missing silence", "POST", 404, 404, false},
-		{"foreign silence", "GET", 200, 404, true},
-		{"lookup failure", "GET", 500, 502, false},
+		{"read", "GET", 200, 0, false, "owned"},
+		{"read headers", "HEAD", 200, 0, false, "owned"},
+		{"expire", "DELETE", 200, 0, false, "owned"},
+		{"update", "POST", 200, 0, false, "owned"},
+		{"read missing silence", "GET", 404, 404, false, "not_found"},
+		{"update missing silence", "POST", 404, 404, false, "not_found"},
+		{"foreign silence", "GET", 200, 404, true, "foreign"},
+		{"lookup failure", "GET", 500, 502, false, "error"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			var lookups atomic.Int32
@@ -59,7 +61,9 @@ func TestProcessorSilenceOperations(t *testing.T) {
 			if test.method == "POST" {
 				headers = writeHeaders("/api/v2/silences")
 			}
-			request, result := p.ProcessHeaders(t.Context(), headers, testAttributes())
+			metrics := observability.NewMetrics()
+			ctx := observability.WithRequest(t.Context(), metrics, "prod-west")
+			request, result := p.ProcessHeaders(ctx, headers, testAttributes())
 			if test.method == "POST" {
 				if result.Rejection != nil || request == nil {
 					t.Fatalf("headers result = %+v", result)
@@ -68,7 +72,7 @@ func TestProcessorSilenceOperations(t *testing.T) {
 					t.Fatal("update triggered a lookup before the body supplied its ID")
 				}
 				body := fmt.Sprintf(`{"id":%q,"matchers":[]}`, testSilenceID)
-				result = request.ProcessBody(t.Context(), []byte(body))
+				result = request.ProcessBody(ctx, []byte(body))
 			}
 			if test.wantStatus != 0 {
 				if result.Rejection == nil || result.Rejection.StatusCode != test.wantStatus {
@@ -81,6 +85,12 @@ func TestProcessorSilenceOperations(t *testing.T) {
 			}
 			if lookups.Load() != 1 {
 				t.Errorf("lookups = %d, want 1", lookups.Load())
+			}
+			response := httptest.NewRecorder()
+			metrics.Handler().ServeHTTP(response, httptest.NewRequest("GET", "/metrics", nil))
+			want := `ext_proc_alertmanager_lookup_duration_seconds_count{outcome="` + test.outcome + `"} 1`
+			if !strings.Contains(response.Body.String(), want) {
+				t.Fatal("ownership lookup outcome was not recorded")
 			}
 		})
 	}
@@ -108,8 +118,14 @@ func TestProcessorSilenceLookupTimeout(t *testing.T) {
 	}
 	p.client.httpClient.Timeout = 20 * time.Millisecond
 	headers := processor.Headers{Method: "DELETE", Path: "/api/v2/silence/" + testSilenceID}
-	_, result := p.ProcessHeaders(t.Context(), headers, testAttributes())
+	metrics := observability.NewMetrics()
+	_, result := p.ProcessHeaders(observability.WithRequest(t.Context(), metrics, "prod-west"), headers, testAttributes())
 	if result.Rejection == nil || result.Rejection.StatusCode != 504 {
 		t.Fatalf("result = %+v, want HTTP 504", result)
+	}
+	response := httptest.NewRecorder()
+	metrics.Handler().ServeHTTP(response, httptest.NewRequest("GET", "/metrics", nil))
+	if !strings.Contains(response.Body.String(), `ext_proc_alertmanager_lookup_duration_seconds_count{outcome="timeout"} 1`) {
+		t.Fatal("lookup timeout was not recorded")
 	}
 }

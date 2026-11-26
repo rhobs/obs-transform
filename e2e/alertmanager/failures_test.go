@@ -16,8 +16,8 @@ func (s *suite) testProbes(t *testing.T) {
 	for _, path := range []string{"/livez", "/readyz", "/metrics"} {
 		result := s.Request(t, s.Probes, "GET", path, "", "")
 		result.WantStatus(t, 200)
-		if path == "/metrics" && (!strings.Contains(string(result.Body), "ext_proc_streams_total{") || !strings.Contains(string(result.Body), `ext_proc_messages_total{stage="request_body"}`)) {
-			t.Error("processing metrics are missing")
+		if path == "/metrics" && (!strings.Contains(string(result.Body), "go_goroutines ") || !strings.Contains(string(result.Body), `ext_proc_alertmanager_lookup_duration_seconds_count{outcome="owned"}`)) {
+			t.Error("runtime or ownership lookup metrics are missing")
 		}
 	}
 }
