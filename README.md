@@ -1,7 +1,7 @@
 # obs_ext_proc
 
-A Go service for Envoy v3 external processing over gRPC. This project will
-provide request manipulation for RHOBS authz and the auth gateway.
+A Go service for Envoy v3 external processing over gRPC. It applies tenant
+label policies to Alertmanager requests and Prometheus queries.
 
 Without a policy file, the server passes messages through. With
 `-api-config`, it applies tenant label policies to Alertmanager v2 reads
@@ -18,8 +18,6 @@ support the other body modes listed above.
 See the [Envoy processing protocol][protocol] for message semantics.
 
 ## Layout
-
-The layout follows `rhobs-authz-new`:
 
 ```text
 cmd/obs-ext-proc/             Configuration, dependency wiring, and signals
@@ -93,8 +91,7 @@ tenants:
 
 ### Data sources and labels
 
-The `data_sources.attributes` source selects one metadata object, following
-the ext_authz configuration style. It reads from
+The `data_sources.attributes` source selects one metadata object. It reads from
 `ProcessingRequest.metadata_context.filter_metadata[namespace]` and uses
 `key` to select the attributes object within that namespace. Replace the
 namespace and key placeholders with the locations used by your deployment.
@@ -108,8 +105,8 @@ object. Paths do not index arrays or parse JSON strings.
 The source's `tenant` setting names the field used to select a tenant by
 exact name. Each label's `from_attribute` names a field in the same object.
 These field names are literal keys, not dotted paths. No separate source
-declaration is needed for each attribute. The package does not depend on
-the gateway or on a JWT issuer.
+declaration is needed for each attribute. The package does not depend on a
+particular authentication or authorization service.
 
 For example, an Envoy instance or a standalone gRPC client can supply
 these inputs for the configuration above:
@@ -437,7 +434,7 @@ Omit `-api-config` to run in pass-through mode.
 | `-log-level` | `info` | Minimum level: debug, info, warn, error |
 | `-otlp-endpoint` | empty | OTLP/gRPC endpoint URL; empty disables tracing |
 
-Use different ports when the authz service runs on the same host:
+Use different ports when the defaults are already in use:
 
 ```sh
 ./bin/obs-ext-proc -grpc-addr=:9001 -http-addr=:8081
@@ -497,18 +494,6 @@ outcomes without recording alert or silence contents.
 SIGINT and SIGTERM stop readiness and allow up to five seconds for active
 streams to finish. The server then forces remaining gRPC streams to stop.
 
-## Auth gateway integration
-
-The auth gateway currently configures `ext_authz` services. Its schema
-does not yet configure `ext_proc`. The E2E suites configure Envoy
-directly; gateway generator changes are a separate step.
-
-For request manipulation after authorization, place `ext_proc` after
-`ext_authz` and before `router` in the Envoy HTTP filter chain. The
-processor has its own gRPC cluster. It does not replace the authz service.
-Do not rewrite authorization inputs or change routes after authorization
-without reviewing the access policy.
-
 ## Checks
 
 ```sh
@@ -531,7 +516,7 @@ construct backend configuration and label policies directly, without decoding
 server configuration. The ext_proc tests use stub processors to cover
 selection, metadata conversion, Envoy mutations, and rejection mapping.
 The binary has a test for configuration and wiring.
-Unit tests do not require Envoy, Alertmanager, Prometheus, or the gateway.
+Unit tests do not require Envoy, Alertmanager, or Prometheus.
 The E2E suites use Docker for Envoy, real Alertmanager and Prometheus
 backends, and a mock OAuth server. The browser and tracing checks run
 separately with `make test-playground`.

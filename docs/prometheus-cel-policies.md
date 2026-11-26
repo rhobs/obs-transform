@@ -1,9 +1,7 @@
 # Prometheus label policies with CEL
 
 The service implements the Prometheus and CEL policy API described here,
-alongside Alertmanager label policies and `path_prefixes`. Gateway service
-attachment and the normalized attribute metadata bridge remain integration
-work for the gateway.
+alongside Alertmanager label policies and `path_prefixes`.
 
 JWT and attribute metadata sources are declared globally. Each tenant
 declares its ordered processing policies. The global attribute
@@ -37,7 +35,7 @@ data_sources:
   jwt:
     namespace: envoy.filters.http.jwt_authn
   attributes:
-    namespace: auth_gateway.ext_proc
+    namespace: example.identity
     key: attributes
     tenant: tenant_id
 
@@ -216,7 +214,7 @@ For example, the metadata for a production request could contain:
 ```yaml
 metadata_context:
   filter_metadata:
-    auth_gateway.ext_proc:
+    example.identity:
       attributes:
         tenant_id: prod-west
         namespace: payments
@@ -229,12 +227,11 @@ metadata_context:
         environment: production
 ```
 
-`auth_gateway.ext_proc` is a proposed gateway metadata namespace; the current
-gateway does not emit it. The `tenant_id` attribute comes from the selected,
-authorized gateway access entry, and the other attributes come from its
-approved sources. Do not select a tenant from an unchecked header, host, or
-unverified token. Gateway attachment must arrange for this metadata to reach
-the processor.
+`example.identity` is an illustrative metadata namespace. Configure the
+namespace and key to match trusted metadata supplied by the deployment.
+Do not select a tenant from an unchecked header, host, or unverified token.
+The processor consumes this metadata independently of the service that
+populates it.
 
 Once selected, only that tenant's policies are evaluated
 against the shared attribute inputs and verified JWT claims. Policy names
@@ -658,7 +655,7 @@ Series, label discovery, exemplars, remote read/write, and administrative
 endpoints are outside the initial scope. The gateway should initially expose
 only the supported query routes for this protected API.
 
-## Optional API path prefixes and gateway attachment
+## Optional API path prefixes
 
 Use `path_prefixes` under each tenant's API policy. It is implemented for
 Alertmanager and Prometheus with the same behavior. The optional
@@ -697,34 +694,12 @@ lookups use only that configured backend URL, including its own base path
 if present. The processor must not prepend the frontend prefix to backend
 lookups or derive their destination from request headers.
 
-This keeps prefix handling inside the API processor. The gateway integration
-does not need a separate canonical-path hint for this purpose.
-
-For example, this API fragment uses existing gateway route fields:
-
-```yaml
-apis:
-  - name: prometheus-query
-    upstream:
-      address: thanos-query.observability.svc.cluster.local
-      port: 9090
-    routes:
-      - methods: [GET, POST]
-        path: {exact: /metrics/api/v1/query}
-        rewrite: {path: /api/v1/query}
-      - methods: [GET, POST]
-        path: {exact: /metrics/api/v1/query_range}
-        rewrite: {path: /api/v1/query_range}
-```
-
 Attach ext_proc after authorization and before the router, with request
 headers enabled, buffered request bodies, and response processing disabled.
 Forward the global attribute and JWT namespaces, configure `request_attributes`
 for the native properties used by CEL policies, and retain the selected
-route when mutating query parameters. The gateway needs
-a new service/attachment API and tenant metadata bridge to generate this
-filter; its current `processing.request_headers` setting only configures
-header mappings.
+route when mutating query parameters. Prefix handling stays inside the API
+processor and needs no separate canonical-path hint.
 
 ## Validation and failures
 
