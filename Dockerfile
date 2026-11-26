@@ -1,4 +1,4 @@
-FROM docker.io/library/golang:1.26.10 AS build
+FROM docker.io/library/golang:1.26.11 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
