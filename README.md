@@ -417,7 +417,9 @@ policy processing spans.
 
 ## Run
 
-Use Go 1.26 or later and Make.
+Use Go 1.26 or later and Make. Use the latest patch release for your Go
+version; `make vuln` checks the selected toolchain as well as application
+dependencies.
 
 ```sh
 make build
@@ -499,6 +501,8 @@ streams to finish. The server then forces remaining gRPC streams to stop.
 ```sh
 make lint
 make test-race
+make test-fuzz
+make vuln
 make test-e2e
 make test-playground
 make build
@@ -520,6 +524,23 @@ Unit tests do not require Envoy, Alertmanager, or Prometheus.
 The E2E suites use Docker for Envoy, real Alertmanager and Prometheus
 backends, and a mock OAuth server. The browser and tracing checks run
 separately with `make test-playground`.
+
+GitHub Actions runs lint, race tests, the binary build, vulnerability checks,
+and fuzzing on pull requests and pushes to `main`. Separate jobs run both
+backend E2E suites and the playground checks with Docker. Actions have
+read-only repository permissions and are pinned to commit hashes.
+
+Fuzz tests check policy configuration round trips, Alertmanager label and
+matcher enforcement, and Prometheus query and form transformations. Seed
+cases also run under ordinary `make test`. Run each target for longer with:
+
+```sh
+make test-fuzz FUZZ_TIME=1m FUZZ_PARALLEL=2
+```
+
+Fuzz failures are saved in the affected package's `testdata/fuzz` directory
+for reproduction and regression coverage. CI uploads these files as an
+artifact when fuzzing fails.
 
 [protocol]:
   https://www.envoyproxy.io/docs/envoy/v1.39.4/api-v3/service/ext_proc/v3/external_processor.proto

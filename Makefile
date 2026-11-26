@@ -6,8 +6,11 @@ COMPOSE ?= $(DOCKER) compose
 PLAYGROUND_IMAGE ?= obs-ext-proc:playground
 PLAYGROUND_PORT ?= 8443
 JAEGER_HOST_PORT ?= 16686
+FUZZ_TIME ?= 10s
+FUZZ_PARALLEL ?= 2
+GOVULNCHECK_VERSION ?= v1.10.0
 
-.PHONY: fmt lint build image-build test test-race test-integration test-e2e test-playground
+.PHONY: fmt lint build image-build test test-race test-fuzz vuln test-integration test-e2e test-playground
 .PHONY: playground-prepare playground-up playground-down playground-reset playground-seed playground-logs
 
 fmt:
@@ -29,6 +32,17 @@ test:
 
 test-race:
 	$(GO) test -race ./...
+
+test-fuzz:
+	$(GO) test ./pkg/api -run='^$$' -fuzz='^FuzzDecode$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
+	$(GO) test ./internal/pkg/alertmanager -run='^$$' -fuzz='^FuzzAlertLabels$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
+	$(GO) test ./internal/pkg/alertmanager -run='^$$' -fuzz='^FuzzSilenceMatchers$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
+	$(GO) test ./internal/pkg/alertmanager -run='^$$' -fuzz='^FuzzFilterPath$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
+	$(GO) test ./internal/pkg/prometheus -run='^$$' -fuzz='^FuzzQueryPolicy$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
+	$(GO) test ./internal/pkg/prometheus -run='^$$' -fuzz='^FuzzFormPolicy$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
+
+vuln:
+	$(GO) run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./cmd/obs-ext-proc
 
 test-integration: test-e2e
 
