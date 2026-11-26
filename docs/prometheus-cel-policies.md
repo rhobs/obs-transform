@@ -824,5 +824,11 @@ processor and backend, including alert and silence operations. Unit tests
 verify that ownership checks extract the correct ID and use the configured
 backend base path independently of the frontend prefixes.
 
-Extend tracing with policy names, match results, and enforced label counts.
-Keep query text, JWT payloads, and resolved label values out of spans and logs.
+Trace each executed policy with its name, order, mode, evaluation outcome,
+enforced label count, and before/after PromQL. Nonmatches keep the input
+unchanged; failures record their input and stop the pipeline. Query snapshots
+include matcher values. Keep query text out of logs and metrics, and keep
+JWT payloads, request headers, and separate identity metadata out of all
+telemetry. Log routine processing at debug and actionable failures at warning
+or error. Application metrics cover policy internals and direct ownership
+lookups; Envoy provides transport, request, and overall latency statistics.

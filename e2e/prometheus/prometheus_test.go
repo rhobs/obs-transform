@@ -142,4 +142,25 @@ func TestPrometheusE2E(t *testing.T) {
 		}
 		s.Request(t, s.Unbuffered, "POST", "/api/v1/query", prodToken, "query=up", "Content-Type", "application/x-www-form-urlencoded").WantStatus(t, 500)
 	})
+	t.Run("policy metrics", func(t *testing.T) {
+		result := s.Request(t, s.Probes, "GET", "/metrics", "", "")
+		result.WantStatus(t, 200)
+		for _, metric := range []string{
+			`ext_proc_policy_evaluations_total{outcome="applied",policy="tenant-scope",tenant="prod-west"}`,
+			`ext_proc_policy_evaluations_total{outcome="not_matched",policy="environment-scope",tenant="prod-west"}`,
+			`ext_proc_policy_evaluations_total{outcome="evaluation_error",policy="environment-scope",tenant="prod-west"}`,
+			`ext_proc_policy_evaluations_total{outcome="attribute_error",policy="tenant-scope",tenant="prod-west"}`,
+			`ext_proc_policy_evaluations_total{outcome="matcher_error",policy="replica-pattern",tenant="prod-west"}`,
+			`ext_proc_policy_duration_seconds_count{policy="tenant-scope",tenant="prod-west"}`,
+		} {
+			if !strings.Contains(string(result.Body), metric) {
+				t.Errorf("missing application metric %s", metric)
+			}
+		}
+		for _, forbidden := range []string{"ext_proc_streams_total", "ext_proc_messages_total", "policy_series"} {
+			if strings.Contains(string(result.Body), forbidden) {
+				t.Errorf("metrics contain duplicated Envoy telemetry or query text: %s", forbidden)
+			}
+		}
+	})
 }

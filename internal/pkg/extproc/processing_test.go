@@ -1,11 +1,14 @@
 package extproc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -13,9 +16,14 @@ import (
 	corev3 "github.com/envoyproxy/go-control-plane/envoy/config/core/v3"
 	modev3 "github.com/envoyproxy/go-control-plane/envoy/extensions/filters/http/ext_proc/v3"
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/protobuf/types/known/structpb"
 
+	"obs_ext_proc/internal/pkg/observability"
 	"obs_ext_proc/internal/pkg/processor"
+	"obs_ext_proc/internal/pkg/prometheus"
 	"obs_ext_proc/pkg/api"
 )
 
@@ -163,6 +171,105 @@ func TestUnmatchedRequestsPassThrough(t *testing.T) {
 			}
 			if called.Load() != want {
 				t.Errorf("processor calls = %d, want %d", called.Load(), want)
+			}
+		})
+	}
+}
+
+func TestProcessingObservability(t *testing.T) {
+	for _, test := range []struct {
+		name, method, match, source, outcome string
+		status                               int
+	}{
+		{"GET", "GET", "true", "requested_tenant", "applied", 0},
+		{"POST", "POST", "true", "requested_tenant", "applied", 0},
+		{"nonmatch", "GET", "false", "requested_tenant", "not_matched", 0},
+		{"missing attribute", "GET", "true", "absent", "attribute_error", 403},
+		{"evaluation error", "GET", `attributes.absent == "all"`, "requested_tenant", "evaluation_error", 500},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.Default()
+			slog.SetDefault(observability.NewLogger(&logs, slog.LevelInfo))
+			t.Cleanup(func() { slog.SetDefault(logger) })
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(provider)
+			t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(t.Context()) })
+			selected, err := prometheus.NewProcessor(&api.PrometheusPolicy{Policies: []api.QueryPolicy{{Name: "scope", Match: test.match, Matchers: []api.MatcherBinding{{Name: "tenant", Operator: "=", FromAttribute: test.source}}}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client, metrics := startService(t, processorConfig(selected))
+			stream, err := client.Process(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			headers := requestHeaders(t)
+			path := "/api/v1/query?query=private_metric"
+			if test.method == "POST" {
+				path = "/api/v1/query"
+			}
+			entries := headers.GetRequestHeaders().Headers.Headers
+			entries[0].RawValue = []byte(test.method)
+			entries[1].RawValue = []byte(path)
+			entries[2].RawValue = []byte("application/x-www-form-urlencoded")
+			response := exchange(t, stream, headers)
+			if test.method == "POST" {
+				response = exchange(t, stream, bodyRequest("query=private_metric"))
+			}
+			if got := int(response.GetImmediateResponse().GetStatus().GetCode()); got != test.status {
+				t.Fatalf("HTTP status = %d, want %d", got, test.status)
+			}
+			if test.status == 0 {
+				if err := stream.CloseSend(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := stream.Recv(); !errors.Is(err, io.EOF) {
+				t.Fatalf("stream end = %v", err)
+			}
+			if test.status < 500 {
+				if logs.Len() != 0 {
+					t.Fatal("routine processing or a client rejection logged at info level")
+				}
+			} else {
+				for _, want := range []string{"level=ERROR", "trace_id=", "tenant=prod-west", "status_code=500"} {
+					if !strings.Contains(logs.String(), want) {
+						t.Errorf("server error log missing %s", want)
+					}
+				}
+			}
+			if strings.Contains(logs.String(), "private_metric") {
+				t.Fatal("query text reached logs")
+			}
+			assertMetrics(t, metrics, `ext_proc_policy_evaluations_total{outcome="`+test.outcome+`",policy="scope",tenant="prod-west"} 1`)
+			var policySpan sdktrace.ReadOnlySpan
+			for _, span := range recorder.Ended() {
+				if span.Name() == "prometheus.policy.scope" {
+					policySpan = span
+				}
+			}
+			if policySpan == nil {
+				t.Fatal("policy span is missing from the gRPC request trace")
+			}
+			traceID := policySpan.SpanContext().TraceID()
+			for _, span := range recorder.Ended() {
+				if span.SpanContext().TraceID() != traceID {
+					t.Fatal("request stages or policies became disconnected traces")
+				}
+			}
+			if test.outcome == "applied" {
+				var after string
+				for _, attr := range policySpan.Attributes() {
+					if attr.Key == "promql.after" {
+						after = attr.Value.AsString()
+					}
+				}
+				if after != `private_metric{tenant="prod-west"}` {
+					t.Fatal("policy trace omitted the rewritten query")
+				}
 			}
 		})
 	}

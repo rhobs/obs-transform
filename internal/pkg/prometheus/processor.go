@@ -34,7 +34,11 @@ func NewProcessor(config *api.PrometheusPolicy) (*Processor, error) {
 		if err != nil {
 			return nil, err
 		}
-		p.policies = append(p.policies, policy{step.Name, step.Mode, program, append([]api.MatcherBinding(nil), step.Matchers...)})
+		mode := step.Mode
+		if mode == "" {
+			mode = "append"
+		}
+		p.policies = append(p.policies, policy{step.Name, mode, program, append([]api.MatcherBinding(nil), step.Matchers...)})
 	}
 	return p, nil
 }
