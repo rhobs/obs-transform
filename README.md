@@ -87,10 +87,21 @@ tenants:
             - name: namespace
               operator: "="
               from_attribute: namespace
+        - name: environment-scope
+          match: 'has(attributes.environment) && attributes.environment != "all"'
+          mode: append
+          matchers:
+            - name: environment
+              operator: "="
+              from_attribute: environment
 ```
 
+The first policy always enforces tenant and namespace. The second uses a
+CEL condition to add an environment constraint when the trusted attributes
+include an `environment` other than `all`.
+
 For a caller whose trusted attributes contain `tenant_id: team-a` and
-`namespace: payments`, a query such as:
+`namespace: payments`, with `environment: production`, a query such as:
 
 ```promql
 rate(http_requests_total{job="api"}[5m])
@@ -99,7 +110,7 @@ rate(http_requests_total{job="api"}[5m])
 receives the configured constraints:
 
 ```promql
-rate(http_requests_total{job="api",tenant="team-a",namespace="payments"}[5m])
+rate(http_requests_total{job="api",tenant="team-a",namespace="payments",environment="production"}[5m])
 ```
 
 `replace` replaces existing matchers for the policy's label names.
