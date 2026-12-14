@@ -647,7 +647,8 @@ in an `application/x-www-form-urlencoded` body. Resolve exactly one nonempty
 depending on which occurrence the backend chooses. Preserve the other
 parameters, including time bounds, step, and timeout.
 
-Matched POST bodies use Envoy's `BUFFERED` mode and the existing 1 MiB limit.
+Matched POST bodies use Envoy's `BUFFERED` mode. Envoy owns request size and
+buffer limits.
 Update the content length after a body mutation. Return the mutated URL path
 for URL parameters and the mutated body for form parameters.
 

@@ -140,7 +140,8 @@ unchanged, including whitespace. Quote numeric or Boolean text, such as
 
 Configuration requires an attributes source with `namespace`, `key`, and
 `tenant` settings and at least one tenant policy. Each tenant configures
-Prometheus, Loki, Alertmanager, or a combination. Alertmanager policies require a global
+Prometheus, Loki, Alertmanager, or a combination. Prometheus and Loki query
+mounts must resolve to distinct paths. Alertmanager policies require a global
 Alertmanager `upstream` URL and at least one label. Query-only
 configurations need no upstream. Tenant names are unique across the file.
 Alertmanager label names are unique within a policy. Names, namespaces, field references, and path components must be
@@ -241,15 +242,14 @@ Matched writes require `Content-Type: application/json` and an uncompressed
 body. JSON media type parameters and `Content-Encoding: identity` are
 accepted. Envoy must send request headers and use `BUFFERED` request body
 mode. The processor verifies the body mode sent in `protocol_config` and
-updates content length after changing JSON. Incoming and transformed bodies
-are limited to 1 MiB. Set Envoy's request buffer limit to the same value.
+updates content length after changing JSON. Configure request size and
+buffer limits in Envoy.
 
 | Condition for a matched request | HTTP response |
 | --- | --- |
 | Missing, empty, or non-string label attribute | `403` |
 | Malformed filters or invalid JSON structure | `400` |
 | Missing JSON body | `400` |
-| Body exceeds 1 MiB | `413` |
 | Unsupported content type or content encoding | `415` |
 | Write body mode is missing or is not `BUFFERED` | `500` |
 | Existing silence is missing or outside the resolved label scope | `404` |
@@ -319,14 +319,14 @@ Prefix defaults, validation, and path preservation match Alertmanager.
 Resolve exactly one nonempty `query` across URL and form parameters.
 POST bodies require `application/x-www-form-urlencoded`, no compression,
 and Envoy `BUFFERED` mode. A bodyless POST may carry its query in the URL.
-The incoming and transformed body limits are 1 MiB. Other parameters are
+Envoy owns request size and buffer limits. Other parameters are
 preserved, and body mutations update content length. Envoy must retain the
 selected route when query parameters change.
 
 Malformed queries, duplicate or missing query parameters, and `info()`
 return `400`. Missing or non-string matcher attributes return `403`.
-Unsupported body types or encodings return `415`; oversized bodies return
-`413`. CEL errors, cost exhaustion, invalid resolved regex patterns, and
+Unsupported body types or encodings return `415`.
+CEL errors, cost exhaustion, invalid resolved regex patterns, and
 incorrect POST body modes return generic `500` responses. Unknown tenants,
 unconfigured APIs, and unsupported methods or paths pass through. The
 gateway owns authorization and route exposure.
@@ -345,7 +345,7 @@ Supported operations are `GET` and `POST` on `/loki/api/v1/query` and
 is the root mount; `["", /logs]` also supports `/logs/loki/api/v1/query`
 and `/logs/loki/api/v1/query_range`. Unrelated parameter bytes are preserved.
 
-The processor uses Loki 3.7.10's LogQL parser and walks every stream selector,
+The processor uses Loki 3.7.11's LogQL parser and walks every stream selector,
 including selectors in metric expressions and both binary operands.
 Line filters, parsing stages, formatting, unwrap operations, aggregation,
 and vector matching retain their query semantics. A nonmatching pipeline
@@ -558,7 +558,7 @@ Tests cover all six stages over gRPC, repeated body chunks, stream closure,
 observability mode, unsupported requests, metrics, probes, and shutdown.
 API tests cover strict decoding, validation, nested metadata keys, and
 YAML round trips. Tests also cover tenant filtering, alert and silence
-writes, escaping, malformed requests, body limits, and missing attributes.
+writes, escaping, malformed requests, and missing attributes.
 Alertmanager package tests cover ownership matchers, missing labels, foreign
 namespaces, backend responses, redirects, and lookup timeouts. Processor tests
 also cover validation, lookup triggering, and request state. These tests

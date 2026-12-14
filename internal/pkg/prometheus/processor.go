@@ -14,8 +14,6 @@ import (
 	"obs_ext_proc/pkg/api"
 )
 
-const maxBodyBytes = 1 << 20
-
 type Processor struct {
 	prefixes []string
 	policies []policy
@@ -110,9 +108,6 @@ func (r *request) ProcessBody(ctx context.Context, body []byte) processor.Result
 		return processor.Reject(http.StatusBadRequest, "Expected one buffered request body")
 	}
 	r.wroteBody = true
-	if len(body) > maxBodyBytes {
-		return processor.Reject(http.StatusRequestEntityTooLarge, "Request body exceeds 1 MiB")
-	}
 	if !utf8.Valid(body) {
 		return processor.Reject(http.StatusBadRequest, "Invalid form body")
 	}
@@ -150,9 +145,6 @@ func (r *request) transform(ctx context.Context, query, form url.Values) process
 	}
 	if len(form["query"]) != 0 {
 		body := []byte(replaceParameter(r.rawBody, updated))
-		if len(body) > maxBodyBytes {
-			return processor.Reject(http.StatusRequestEntityTooLarge, "Transformed body exceeds 1 MiB")
-		}
 		return processor.Result{Body: body}
 	}
 	copy := *r.target

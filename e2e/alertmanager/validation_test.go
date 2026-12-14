@@ -11,7 +11,6 @@ import (
 )
 
 func (s *suite) testRequestValidation(t *testing.T) {
-	prefix, suffix := `[{"padding":"`, `"}]`
 	for _, test := range []struct {
 		name, path, body string
 		headers          []string
@@ -30,7 +29,6 @@ func (s *suite) testRequestValidation(t *testing.T) {
 		{"missing media type", "/api/v2/alerts", "[]", []string{"Content-Type", ""}, 415},
 		{"compressed body", "/api/v2/alerts", "[]", []string{"Content-Encoding", "gzip"}, 415},
 		{"oversized body", "/api/v2/alerts", strings.Repeat(" ", 1<<20) + "[]", nil, 413},
-		{"oversized transformation", "/api/v2/alerts", prefix + strings.Repeat("x", (1<<20)-len(prefix)-len(suffix)-1) + suffix, nil, 413},
 		{"silence array", "/api/v2/silences", "[]", nil, 400},
 		{"null matchers", "/api/v2/silences", `{"matchers":null}`, nil, 400},
 		{"invalid matchers", "/api/v2/silences", `{"matchers":[null]}`, nil, 400},

@@ -93,7 +93,6 @@ func TestRequestFailures(t *testing.T) {
 		{name: "missing type", contentType: "omit", body: "query=%7Bapp%3D%22api%22%7D", status: 415},
 		{name: "encoding", encoding: "gzip", body: "query=%7Bapp%3D%22api%22%7D", status: 415},
 		{name: "unbuffered", unbuffered: true, body: "query=%7Bapp%3D%22api%22%7D", status: 500},
-		{name: "oversized", body: "query=%7Bapp%3D%22api%22%7D&extra=" + strings.Repeat("x", maxBodyBytes), status: 413},
 		{name: "empty end", end: true, status: 400},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -181,7 +180,7 @@ func TestUnmatchedPathsAndPrefixes(t *testing.T) {
 	}
 }
 
-func TestBodyStateAndOutputLimit(t *testing.T) {
+func TestBufferedBodyState(t *testing.T) {
 	p := newProcessor(t, step("append", literal("tenant", "=", "west")))
 	r, _ := p.ProcessHeaders(t.Context(), processor.Headers{Method: "POST", Path: "/loki/api/v1/query", ContentType: "application/x-www-form-urlencoded", Buffered: true}, nil)
 	if result := r.ProcessBody(t.Context(), []byte("query=%7Bapp%3D%22api%22%7D")); result.Rejection != nil {
@@ -190,15 +189,9 @@ func TestBodyStateAndOutputLimit(t *testing.T) {
 	if result := r.ProcessBody(t.Context(), []byte("query=%7Bapp%3D%22api%22%7D")); result.Rejection == nil || result.Rejection.StatusCode != 400 {
 		t.Fatal(result)
 	}
-	p = newProcessor(t, step("append", literal("tenant", "=", strings.Repeat("x", maxBodyBytes))))
+	p = newProcessor(t, step("append", literal("tenant", "=", strings.Repeat("x", 1<<20))))
 	r, _ = p.ProcessHeaders(t.Context(), processor.Headers{Method: "POST", Path: "/loki/api/v1/query", ContentType: "application/x-www-form-urlencoded", Buffered: true}, nil)
 	if result := r.ProcessBody(t.Context(), []byte("query=%7Bapp%3D%22api%22%7D")); result.Rejection == nil || result.Rejection.StatusCode != 400 {
 		t.Fatal(result)
-	}
-	p = newProcessor(t, step("append", literal("tenant", "=", strings.Repeat("%", 100<<10))))
-	r, _ = p.ProcessHeaders(t.Context(), processor.Headers{Method: "POST", Path: "/loki/api/v1/query", ContentType: "application/x-www-form-urlencoded", Buffered: true}, nil)
-	body := "query=%7Bapp%3D%22api%22%7D&extra=" + strings.Repeat("x", 800<<10)
-	if result := r.ProcessBody(t.Context(), []byte(body)); result.Rejection == nil || result.Rejection.StatusCode != 413 {
-		t.Fatal("transformed form exceeded the body limit", result)
 	}
 }

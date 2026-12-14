@@ -98,7 +98,6 @@ func TestProcessorRejections(t *testing.T) {
 		{"empty body", func(h *processor.Headers, _ *processor.Inputs) { h.EndOfStream = true }, nil, 400},
 		{"bad JSON", nil, stringPtr("["), 400},
 		{"invalid UTF8", nil, stringPtr("[\xff]"), 400},
-		{"oversized", nil, stringPtr(strings.Repeat(" ", maxBodyBytes+1)), 413},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			p := testProcessor(t)

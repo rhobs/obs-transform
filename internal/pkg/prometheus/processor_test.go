@@ -93,7 +93,6 @@ func TestRequestFailures(t *testing.T) {
 		{name: "missing type", contentType: "omit", body: "query=up", status: 415},
 		{name: "encoding", encoding: "gzip", body: "query=up", status: 415},
 		{name: "unbuffered", unbuffered: true, body: "query=up", status: 500},
-		{name: "oversized", body: "query=up&extra=" + strings.Repeat("x", maxBodyBytes), status: 413},
 		{name: "empty end", end: true, status: 400},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -176,18 +175,13 @@ func TestUnmatchedPathsAndPrefixes(t *testing.T) {
 	}
 }
 
-func TestBodyStateAndOutputLimit(t *testing.T) {
+func TestBufferedBodyState(t *testing.T) {
 	p := newProcessor(t, step("append", literal("tenant", "=", "west")))
 	r, _ := p.ProcessHeaders(t.Context(), processor.Headers{Method: "POST", Path: "/api/v1/query", ContentType: "application/x-www-form-urlencoded", Buffered: true}, nil)
 	if result := r.ProcessBody(t.Context(), []byte("query=up")); result.Rejection != nil {
 		t.Fatal(result.Rejection)
 	}
 	if result := r.ProcessBody(t.Context(), []byte("query=up")); result.Rejection == nil || result.Rejection.StatusCode != 400 {
-		t.Fatal(result)
-	}
-	p = newProcessor(t, step("append", literal("tenant", "=", strings.Repeat("x", maxBodyBytes))))
-	r, _ = p.ProcessHeaders(t.Context(), processor.Headers{Method: "POST", Path: "/api/v1/query", ContentType: "application/x-www-form-urlencoded", Buffered: true}, nil)
-	if result := r.ProcessBody(t.Context(), []byte("query=up")); result.Rejection == nil || result.Rejection.StatusCode != 413 {
 		t.Fatal(result)
 	}
 }

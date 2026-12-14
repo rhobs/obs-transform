@@ -16,8 +16,6 @@ import (
 	"obs_ext_proc/pkg/api"
 )
 
-const maxBodyBytes = 1 << 20
-
 // Processor applies one tenant's Alertmanager policy.
 type Processor struct {
 	policy *api.AlertmanagerPolicy
@@ -106,9 +104,6 @@ func (r *request) processBody(ctx context.Context, body []byte) processor.Result
 		return processor.Reject(http.StatusBadRequest, "Expected one buffered request body")
 	}
 	r.wroteBody = true
-	if len(body) > maxBodyBytes {
-		return processor.Reject(http.StatusRequestEntityTooLarge, "Request body exceeds 1 MiB")
-	}
 	if !utf8.Valid(body) {
 		return processor.Reject(http.StatusBadRequest, "Invalid JSON request body")
 	}
@@ -126,9 +121,6 @@ func (r *request) processBody(ctx context.Context, body []byte) processor.Result
 	mutated, err := Body(r.operation, body, r.labels)
 	if err != nil {
 		return processor.Reject(http.StatusBadRequest, "Invalid Alertmanager JSON body")
-	}
-	if len(mutated) > maxBodyBytes {
-		return processor.Reject(http.StatusRequestEntityTooLarge, "Transformed body exceeds 1 MiB")
 	}
 	return processor.Result{Body: mutated}
 }
