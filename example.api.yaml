@@ -12,6 +12,26 @@ alertmanager:
 
 tenants:
   - name: prod-west
+    loki:
+      path_prefixes: ["", /logs]
+      policies:
+        - name: logs-tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              value: prod-west
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+        - name: logs-environment-scope
+          match: 'attributes.environment != "all"'
+          matchers:
+            - name: environment
+              operator: "="
+              from_attribute: environment
+
     prometheus:
       path_prefixes: ["", /metrics]
       policies:

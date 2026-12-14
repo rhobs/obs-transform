@@ -1,11 +1,11 @@
 # obs_ext_proc
 
 A Go service for Envoy v3 external processing over gRPC. It applies tenant
-label policies to Alertmanager requests and Prometheus queries.
+label policies to Alertmanager requests and Prometheus and Loki queries.
 
 Without a policy file, the server passes messages through. With
 `-api-config`, it applies tenant label policies to Alertmanager v2 reads
-and writes and ordered CEL policies to Prometheus queries. Response messages pass through. The server consumes messages
+and writes and ordered CEL policies to Prometheus and Loki queries. Response messages pass through. The server consumes messages
 without a reply in observability mode; that mode does not enforce policies.
 
 Supported body modes are `NONE`, `BUFFERED`, `BUFFERED_PARTIAL`, and
@@ -26,6 +26,7 @@ internal/pkg/extproc/        Envoy mapping and tenant processor selection
 internal/pkg/processor/      Transport-independent processor interface
 internal/pkg/alertmanager/   Alertmanager processing, validation, and lookups
 internal/pkg/prometheus/     PromQL parsing, policy pipelines, and mutations
+internal/pkg/loki/           LogQL parsing, policy pipelines, and mutations
 internal/pkg/expression/     Reusable Boolean CEL compilation and evaluation
 internal/pkg/observability/  Structured logging and Prometheus metrics
 e2e/                        Docker E2E tests with real backends and mock OAuth
@@ -62,7 +63,7 @@ API client, without running prom-label-proxy's HTTP handlers.
 ## Tenant policy API
 
 [example.api.yaml](example.api.yaml) defines an attributes source and
-Prometheus and Alertmanager policies for two tenants. Set `-api-config` to load a
+Prometheus, Loki, and Alertmanager policies. Set `-api-config` to load a
 policy file once at startup. Invalid configuration prevents either listener
 from opening. Replace the metadata placeholders before using this example.
 
@@ -139,8 +140,8 @@ unchanged, including whitespace. Quote numeric or Boolean text, such as
 
 Configuration requires an attributes source with `namespace`, `key`, and
 `tenant` settings and at least one tenant policy. Each tenant configures
-Prometheus, Alertmanager, or both. Alertmanager policies require a global
-Alertmanager `upstream` URL and at least one label. Prometheus-only
+Prometheus, Loki, Alertmanager, or a combination. Alertmanager policies require a global
+Alertmanager `upstream` URL and at least one label. Query-only
 configurations need no upstream. Tenant names are unique across the file.
 Alertmanager label names are unique within a policy. Names, namespaces, field references, and path components must be
 nonempty and have no surrounding whitespace or control characters. Attribute
@@ -332,6 +333,38 @@ gateway owns authorization and route exposure.
 
 See [the design](docs/prometheus-cel-policies.md) for the full policy contract.
 
+## Loki query policies
+
+Configure `tenants[].loki` with `path_prefixes` and ordered `policies`, as
+shown in [example.api.yaml](example.api.yaml). CEL inputs, matcher bindings,
+append/replace behavior, error handling, and form transport follow the
+Prometheus policy contract above.
+
+Supported operations are `GET` and `POST` on `/loki/api/v1/query` and
+`/loki/api/v1/query_range`, relative to each configured prefix. The default
+is the root mount; `["", /logs]` also supports `/logs/loki/api/v1/query`
+and `/logs/loki/api/v1/query_range`. Unrelated parameter bytes are preserved.
+
+The processor uses Loki 3.7.10's LogQL parser and walks every stream selector,
+including selectors in metric expressions and both binary operands.
+Line filters, parsing stages, formatting, unwrap operations, aggregation,
+and vector matching retain their query semantics. A nonmatching pipeline
+preserves the original query bytes. Rewritten queries are validated again.
+Loki requires at least one matcher per selector that does not match the
+empty string. Invalid queries, replacements that break this requirement,
+and queries reaching the parser's 128 KiB limit return `400`.
+
+Labels, label values, series, tail, ingestion, deletion, ruler, formatting,
+and administrative endpoints pass through. Configure their exposure and
+authorization in the forwarding proxy. No Loki upstream is needed because
+query processing performs no backend lookups. This scopes indexed streams;
+pipeline stages can still change labels displayed in query results.
+
+The implementation follows the [Loki HTTP API](https://grafana.com/docs/loki/latest/reference/loki-http-api/)
+and [LogQL documentation](https://grafana.com/docs/loki/latest/query/).
+The selector enforcement approach is also informed by obs-api's
+`api/logs/v1/labels_enforcer.go`.
+
 ## Container E2E tests
 
 Run the complete stack with Docker and Testcontainers for Go:
@@ -344,7 +377,7 @@ This builds the service image, starts an isolated Docker network, and runs:
 
 ```text
 mock-oauth2-server -> signed test JWTs
-Go API clients -> Envoy jwt_authn -> ext_proc -> Alertmanager / Prometheus
+Go clients -> Envoy jwt_authn -> ext_proc -> Alertmanager / Prometheus / Loki
 ```
 
 Envoy fetches the mock issuer's JWKS and verifies signatures, issuer,
@@ -369,13 +402,19 @@ timestamps, plus authentication failures against the mock OAuth server.
 It covers root and prefixed paths, GET and POST, range queries, two JWT issuers, native
 Envoy properties, ordered constraints, regex and negative matchers, missing
 labels, and errors. Envoy counters verify rejected requests never reach
-Prometheus. Both stacks run under `make test-e2e`.
+Prometheus.
 
-Images use fixed version tags. Envoy, Alertmanager, Prometheus, and the Go
+The Loki stack seeds separate log streams and checks returned lines and
+metric values through Envoy. It covers tenant, namespace, and environment
+constraints, pipelines, binary metric expressions, root and prefixed paths,
+GET and POST, policy failures, authentication, and pass-through endpoints.
+All three stacks run under `make test-e2e`.
+
+Images use fixed version tags. Envoy, Alertmanager, Prometheus, Loki, and the Go
 builder come from `docker.io`; mock-oauth2-server comes from its published
 `ghcr.io/navikt/mock-oauth2-server` image. Backend suites and fixtures live
-under [e2e/alertmanager](e2e/alertmanager) and
-[e2e/prometheus](e2e/prometheus), each with its own `testdata` directory.
+under [e2e/alertmanager](e2e/alertmanager),
+[e2e/prometheus](e2e/prometheus), and [e2e/loki](e2e/loki), each with its own `testdata` directory.
 Shared Docker, HTTP, and OAuth helpers live under `e2e/internal/testutil`.
 Testcontainers chooses
 host ports, waits for readiness, and removes containers and the network at
@@ -387,6 +426,7 @@ Build only, or choose a different local image tag:
 make image-build
 make test-e2e IMAGE=obs-ext-proc:local
 make test-e2e E2E_PACKAGES=./e2e/prometheus
+make test-e2e E2E_PACKAGES=./e2e/loki
 make test-e2e E2E_PACKAGES=./e2e/alertmanager
 ```
 
@@ -487,7 +527,13 @@ ordered `prometheus.policy.<name>` children with these attributes:
 - `promql.before`, `promql.after`, and `promql.changed` for that step.
 - `prometheus.enforced_labels` and `prometheus.selectors` counts.
 
-PromQL snapshots include caller and resolved matcher values as part of the
+Loki uses `loki.rewrite_query` and `loki.policy.<name>` spans, with the same
+policy attributes, `logql.before`, `logql.after`, `logql.changed`,
+`loki.enforced_labels`, and `loki.selectors`. Policy metrics use the existing
+tenant, policy name, and outcome labels; use distinct names across APIs
+when separate policy metrics are needed.
+
+PromQL and LogQL snapshots include caller and resolved matcher values as part of the
 query. JWT payloads, request headers, and separate identity metadata are not
 exported. A nonmatch retains the same before/after query; a failure records
 the unchanged input and stops the pipeline. Requests with unsampled parents
@@ -520,18 +566,18 @@ construct backend configuration and label policies directly, without decoding
 server configuration. The ext_proc tests use stub processors to cover
 selection, metadata conversion, Envoy mutations, and rejection mapping.
 The binary has a test for configuration and wiring.
-Unit tests do not require Envoy, Alertmanager, or Prometheus.
-The E2E suites use Docker for Envoy, real Alertmanager and Prometheus
+Unit tests do not require Envoy, Alertmanager, Prometheus, or Loki.
+The E2E suites use Docker for Envoy, real Alertmanager, Prometheus, and Loki
 backends, and a mock OAuth server. The browser and tracing checks run
 separately with `make test-playground`.
 
 GitHub Actions runs lint, race tests, the binary build, vulnerability checks,
-and fuzzing on pull requests and pushes to `main`. Separate jobs run both
+and fuzzing on pull requests and pushes to `main`. Separate jobs run the three
 backend E2E suites and the playground checks with Docker. Actions have
 read-only repository permissions and are pinned to commit hashes.
 
 Fuzz tests check policy configuration round trips, Alertmanager label and
-matcher enforcement, and Prometheus query and form transformations. Seed
+matcher enforcement, and Prometheus and Loki query and form transformations. Seed
 cases also run under ordinary `make test`. Run each target for longer with:
 
 ```sh
