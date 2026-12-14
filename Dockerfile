@@ -8,6 +8,7 @@ COPY pkg/ pkg/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /obs-ext-proc ./cmd/obs-ext-proc
 
 FROM scratch
+COPY LICENSE /LICENSE
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=build /obs-ext-proc /obs-ext-proc
 USER 65532:65532
