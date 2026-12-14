@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -362,5 +363,42 @@ func TestMetricNameReplacement(t *testing.T) {
 	got, err := newProcessor(t, step("replace", literal(labels.MetricName, "=", "other"))).rewrite(t.Context(), "up", nil)
 	if err != nil || got != `{__name__="other"}` {
 		t.Fatalf("metric replacement = %s, %v", got, err)
+	}
+}
+
+func TestReplacementMustProduceValidQuery(t *testing.T) {
+	for _, binding := range []api.MatcherBinding{
+		literal("tenant", "=", ""), literal("tenant", "=~", ".*"),
+		literal(labels.MetricName, "=~", ".*"),
+	} {
+		input := `{tenant="west"}`
+		if binding.Name == labels.MetricName {
+			input = "up"
+		}
+		updated, err := newProcessor(t, step("replace", binding)).rewrite(t.Context(), input, nil)
+		if !errors.Is(err, errQuery) || updated != "" {
+			t.Fatalf("invalid replacement returned %q, %v", updated, err)
+		}
+	}
+	p := newProcessor(t, step("replace", literal("tenant", "=", "")), step("replace", literal("tenant", "=", "west")))
+	if updated, err := p.rewrite(t.Context(), `{tenant="east"}`, nil); err != nil || updated != `{tenant="west"}` {
+		t.Fatalf("later policy could not repair an intermediate selector: %q, %v", updated, err)
+	}
+}
+
+func TestConcurrentTenantQueries(t *testing.T) {
+	p := newProcessor(t, step("replace", api.MatcherBinding{Name: "tenant", Operator: "=", FromAttribute: "tenant"}))
+	for i := range 20 {
+		tenant := "tenant-" + strconv.Itoa(i)
+		t.Run(tenant, func(t *testing.T) {
+			t.Parallel()
+			inputs := &processor.Inputs{Attributes: map[string]any{"tenant": tenant}}
+			updated, err := p.rewrite(t.Context(), `up{tenant="caller"}`, inputs)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			scopedSelectors(t, updated, tenant)
+		})
 	}
 }

@@ -94,3 +94,30 @@ func policyPrefixes(config *api.API) *[]string {
 	}
 	return &config.Tenants[0].Alertmanager.PathPrefixes
 }
+
+func TestQueryMountsMustBeDistinct(t *testing.T) {
+	for _, test := range []struct {
+		name             string
+		prometheus, loki []string
+		overlap          bool
+	}{
+		{"default mounts", nil, nil, false},
+		{"root collision", []string{"/loki"}, nil, true},
+		{"prefixed collision", []string{"/logs/loki"}, []string{"/logs"}, true},
+		{"second prefix collides", []string{"", "/logs/loki"}, []string{"", "/logs"}, true},
+		{"distinct prefixes", []string{"/metrics"}, []string{"/logs"}, false},
+		{"prefix boundary", []string{"/loki-other"}, nil, false},
+		{"root Loki is not configured", []string{"/loki"}, []string{"/logs"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			config := load(t, "loki.yaml")
+			tenant := &config.Tenants[0]
+			tenant.Loki.PathPrefixes = test.loki
+			tenant.Prometheus = &api.PrometheusPolicy{PathPrefixes: test.prometheus, Policies: tenant.Loki.Policies}
+			err := config.Valid()
+			if (err != nil) != test.overlap || (err != nil && !strings.Contains(err.Error(), "overlap")) {
+				t.Fatalf("configuration error = %v, want overlap %t", err, test.overlap)
+			}
+		})
+	}
+}

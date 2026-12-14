@@ -104,6 +104,19 @@ func (t Tenant) Valid() error {
 			return fmt.Errorf("loki: %w", err)
 		}
 	}
+	if t.Prometheus != nil && t.Loki != nil {
+		lokiPrefixes := t.Loki.PathPrefixes
+		if lokiPrefixes == nil {
+			lokiPrefixes = []string{""}
+		}
+		for _, lokiPrefix := range lokiPrefixes {
+			for _, prometheusPrefix := range t.Prometheus.PathPrefixes {
+				if prometheusPrefix == lokiPrefix+"/loki" {
+					return fmt.Errorf("prometheus and loki query paths overlap at %q", prometheusPrefix+"/api/v1/query")
+				}
+			}
+		}
+	}
 	return nil
 }
 

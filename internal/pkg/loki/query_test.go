@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -49,6 +50,7 @@ func TestEveryStreamSelectorAndSyntax(t *testing.T) {
 		{`label_replace(count_over_time({app="api"}[1m]), "tenant", "$1", "app", "(.*)") or vector(0)`, `label_replace(count_over_time({app="api",tenant="west"}[1m]), "tenant", "$1", "app", "(.*)") or vector(0)`, 1},
 		{`sum(count_over_time({app="api"}[1m])) unless sum(count_over_time({app="worker"}[1m]))`, `sum(count_over_time({app="api",tenant="west"}[1m])) unless sum(count_over_time({app="worker",tenant="west"}[1m]))`, 2},
 		{`absent_over_time({app="api"}[5m])`, `absent_over_time({app="api",tenant="west"}[5m])`, 1},
+		{`variants(count_over_time({app="api"}[5m]), bytes_over_time({app="api"}[5m])) of ({app="api"}[5m])`, `variants(count_over_time({app="api",tenant="west"}[5m]), bytes_over_time({app="api",tenant="west"}[5m])) of ({app="api",tenant="west"}[5m])`, 3},
 		{`vector(1) + 2`, `vector(1) + 2`, 0},
 	} {
 		t.Run(test.input, func(t *testing.T) {
@@ -191,4 +193,21 @@ func scopedSelectors(t *testing.T, query, tenant string) int {
 		return true
 	})
 	return count
+}
+
+func TestConcurrentTenantQueries(t *testing.T) {
+	p := newProcessor(t, step("replace", api.MatcherBinding{Name: "tenant", Operator: "=", FromAttribute: "tenant"}))
+	for i := range 20 {
+		tenant := "tenant-" + strconv.Itoa(i)
+		t.Run(tenant, func(t *testing.T) {
+			t.Parallel()
+			inputs := &processor.Inputs{Attributes: map[string]any{"tenant": tenant}}
+			updated, err := p.rewrite(t.Context(), `{app="api",tenant="caller"}`, inputs)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			scopedSelectors(t, updated, tenant)
+		})
+	}
 }

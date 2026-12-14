@@ -81,7 +81,13 @@ func (p *Processor) runQuery(ctx context.Context, query string, inputs *processo
 			return "", err
 		}
 	}
-	return state.String(), nil
+	updated := state.String()
+	if state.changed {
+		if _, err := parser.NewParser(parser.Options{}).ParseExpr(updated); err != nil {
+			return "", errQuery
+		}
+	}
+	return updated, nil
 }
 
 func (q queryState) String() string {
