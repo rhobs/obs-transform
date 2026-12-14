@@ -1,0 +1,30 @@
+{
+  "interactiveLogin": false,
+  "tokenCallbacks": [
+    {
+      "issuerId": "e2e",
+      "requestMappings": [
+        {"requestParam": "identity", "match": "prod", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "production"}},
+        {"requestParam": "identity", "match": "staging", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "staging", "namespace": "payments", "environment": "staging"}},
+        {"requestParam": "identity", "match": "other-namespace", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "other", "environment": "production"}},
+        {"requestParam": "identity", "match": "all", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "all"}},
+        {"requestParam": "identity", "match": "missing-environment", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments"}},
+        {"requestParam": "identity", "match": "missing-namespace", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "environment": "production"}},
+        {"requestParam": "identity", "match": "bad-regex", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "all", "replica_pattern": "["}},
+        {"requestParam": "identity", "match": "regex", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "all", "replica_pattern": "rep.*", "replica_exclude": "rep-a", "replica_negative": "rep-test.*"}},
+        {"requestParam": "identity", "match": "negative", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "all", "replica_negative": "rep-test.*"}},
+        {"requestParam": "identity", "match": "empty", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "all", "empty_replica": true}},
+        {"requestParam": "identity", "match": "unknown-tenant", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "unknown"}},
+        {"requestParam": "identity", "match": "bypass", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "bypass"}},
+        {"requestParam": "identity", "match": "wrong-audience", "claims": {"aud": ["another-service"], "tenant_id": "prod-west", "namespace": "payments", "environment": "production"}},
+        {"requestParam": "identity", "match": "expired", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "production", "exp": 1}}
+      ]
+    },
+    {
+      "issuerId": "partner",
+      "requestMappings": [
+        {"requestParam": "identity", "match": "prod", "claims": {"aud": ["obs-ext-proc"], "tenant_id": "prod-west", "namespace": "payments", "environment": "production"}}
+      ]
+    }
+  ]
+}
