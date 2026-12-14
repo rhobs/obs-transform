@@ -138,8 +138,8 @@ func wantLines(t *testing.T, response testutil.Response, want ...string) {
 	response.WantStatus(t, 200)
 	var result struct {
 		Status string `json:"status"`
-		Data struct {
-			ResultType string                     `json:"resultType"`
+		Data   struct {
+			ResultType string                        `json:"resultType"`
 			Result     []struct{ Values [][]string } `json:"result"`
 		} `json:"data"`
 	}

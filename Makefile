@@ -13,7 +13,7 @@ FUZZ_PARALLEL ?= 2
 .PHONY: playground-prepare playground-up playground-down playground-reset playground-seed playground-logs
 
 fmt:
-	$(GO) fmt ./...
+	gofmt -w cmd e2e internal pkg playground
 
 lint:
 	test -z "$$(gofmt -l cmd e2e internal pkg playground)"
