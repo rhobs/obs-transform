@@ -38,8 +38,15 @@ func (a API) Valid() error {
 			return fmt.Errorf("tenants[%d]: duplicate tenant name %q", i, tenant.Name)
 		}
 		seen[tenant.Name] = true
-		if tenant.Prometheus != nil && a.DataSources.JWT == nil {
-			for _, policy := range tenant.Prometheus.Policies {
+		var queryPolicies []QueryPolicy
+		if tenant.Prometheus != nil {
+			queryPolicies = append(queryPolicies, tenant.Prometheus.Policies...)
+		}
+		if tenant.Loki != nil {
+			queryPolicies = append(queryPolicies, tenant.Loki.Policies...)
+		}
+		if a.DataSources.JWT == nil {
+			for _, policy := range queryPolicies {
 				program, err := expression.Compile(policy.Match)
 				if err != nil {
 					return err
@@ -79,8 +86,8 @@ func (t Tenant) Valid() error {
 	if err := required("name", t.Name); err != nil {
 		return err
 	}
-	if t.Alertmanager == nil && t.Prometheus == nil {
-		return errors.New("a prometheus or alertmanager policy is required")
+	if t.Alertmanager == nil && t.Prometheus == nil && t.Loki == nil {
+		return errors.New("a loki, prometheus or alertmanager policy is required")
 	}
 	if t.Alertmanager != nil {
 		if err := t.Alertmanager.Valid(); err != nil {
@@ -90,6 +97,11 @@ func (t Tenant) Valid() error {
 	if t.Prometheus != nil {
 		if err := t.Prometheus.Valid(); err != nil {
 			return fmt.Errorf("prometheus: %w", err)
+		}
+	}
+	if t.Loki != nil {
+		if err := t.Loki.Valid(); err != nil {
+			return fmt.Errorf("loki: %w", err)
 		}
 	}
 	return nil
@@ -169,6 +181,10 @@ func (p PrometheusPolicy) Valid() error {
 		names[policy.Name] = true
 	}
 	return nil
+}
+
+func (p LokiPolicy) Valid() error {
+	return PrometheusPolicy(p).Valid()
 }
 
 func (p QueryPolicy) Valid() error {

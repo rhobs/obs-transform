@@ -12,7 +12,7 @@ import (
 )
 
 func FuzzDecode(f *testing.F) {
-	for _, name := range []string{"api.yaml", "prometheus.yaml"} {
+	for _, name := range []string{"api.yaml", "prometheus.yaml", "loki.yaml"} {
 		contents, err := os.ReadFile("testdata/" + name)
 		if err != nil {
 			f.Fatal(err)

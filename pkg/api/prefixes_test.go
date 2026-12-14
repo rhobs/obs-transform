@@ -11,7 +11,7 @@ import (
 )
 
 func TestPathPrefixes(t *testing.T) {
-	for _, resource := range []struct{ name, fixture string }{{"alertmanager", "api.yaml"}, {"prometheus", "prometheus.yaml"}} {
+	for _, resource := range []struct{ name, fixture string }{{"alertmanager", "api.yaml"}, {"prometheus", "prometheus.yaml"}, {"loki", "loki.yaml"}} {
 		t.Run(resource.name, func(t *testing.T) {
 			for _, prefixes := range [][]string{nil, {""}, {"/alertmanager"}, {"", "/alertmanager"}, {"/alertmanager", "/alertmanager/nested"}} {
 				config := load(t, resource.fixture)
@@ -36,7 +36,7 @@ func TestPathPrefixes(t *testing.T) {
 }
 
 func TestRejectsInvalidPrefixes(t *testing.T) {
-	for _, resource := range []struct{ name, fixture string }{{"alertmanager", "api.yaml"}, {"prometheus", "prometheus.yaml"}} {
+	for _, resource := range []struct{ name, fixture string }{{"alertmanager", "api.yaml"}, {"prometheus", "prometheus.yaml"}, {"loki", "loki.yaml"}} {
 		t.Run(resource.name, func(t *testing.T) {
 			for _, prefixes := range [][]string{
 				{}, {"", ""}, {"/alerts", "/alerts"}, {"alerts"}, {"/"}, {"/alerts/"},
@@ -56,7 +56,7 @@ func TestRejectsInvalidPrefixes(t *testing.T) {
 }
 
 func TestPrefixYAMLTypes(t *testing.T) {
-	for _, resource := range []struct{ name, fixture string }{{"alertmanager", "api.yaml"}, {"prometheus", "prometheus.yaml"}} {
+	for _, resource := range []struct{ name, fixture string }{{"alertmanager", "api.yaml"}, {"prometheus", "prometheus.yaml"}, {"loki", "loki.yaml"}} {
 		t.Run(resource.name, func(t *testing.T) {
 			for _, value := range []string{`[""]`, `["", /alertmanager]`, `[/alertmanager]`, `[]`, `null`, `""`, `[/alerts, 42]`, `[/alerts, true]`, `[null]`, `[{}]`} {
 				t.Run(value, func(t *testing.T) {
@@ -86,6 +86,9 @@ func TestPrefixYAMLTypes(t *testing.T) {
 }
 
 func policyPrefixes(config *api.API) *[]string {
+	if config.Tenants[0].Loki != nil {
+		return &config.Tenants[0].Loki.PathPrefixes
+	}
 	if config.Tenants[0].Prometheus != nil {
 		return &config.Tenants[0].Prometheus.PathPrefixes
 	}

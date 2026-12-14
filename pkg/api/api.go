@@ -36,6 +36,7 @@ type Tenant struct {
 	Name         string              `yaml:"name"`
 	Alertmanager *AlertmanagerPolicy `yaml:"alertmanager,omitempty"`
 	Prometheus   *PrometheusPolicy   `yaml:"prometheus,omitempty"`
+	Loki         *LokiPolicy         `yaml:"loki,omitempty"`
 }
 
 // PrometheusPolicy applies an ordered pipeline to supported query endpoints.
@@ -43,6 +44,9 @@ type PrometheusPolicy struct {
 	PathPrefixes []string      `yaml:"path_prefixes,omitempty"`
 	Policies     []QueryPolicy `yaml:"policies"`
 }
+
+// LokiPolicy applies an ordered pipeline to supported LogQL query endpoints.
+type LokiPolicy PrometheusPolicy
 
 type QueryPolicy struct {
 	Name     string           `yaml:"name"`
