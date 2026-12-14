@@ -15,6 +15,7 @@ import (
 
 	"obs_ext_proc/internal/pkg/alertmanager"
 	"obs_ext_proc/internal/pkg/extproc"
+	"obs_ext_proc/internal/pkg/loki"
 	"obs_ext_proc/internal/pkg/observability"
 	"obs_ext_proc/internal/pkg/processor"
 	"obs_ext_proc/internal/pkg/prometheus"
@@ -120,6 +121,14 @@ func newService(metrics *observability.Metrics, policy *api.API) (*extproc.Servi
 		}
 		if tenant.Prometheus != nil {
 			selected, err := prometheus.NewProcessor(tenant.Prometheus)
+			if err != nil {
+				cleanup()
+				return nil, nil, err
+			}
+			config.Processors[tenant.Name] = append(config.Processors[tenant.Name], selected)
+		}
+		if tenant.Loki != nil {
+			selected, err := loki.NewProcessor(tenant.Loki)
 			if err != nil {
 				cleanup()
 				return nil, nil, err

@@ -46,6 +46,14 @@ alertmanager:
   upstream: http://alertmanager.invalid
 tenants:
   - name: prod
+    loki:
+      policies:
+        - name: tenant
+          match: 'true'
+          mode: replace
+          matchers:
+            - {name: tenant, operator: "=", from_attribute: tenant_id}
+            - {name: environment, operator: "=", value: production}
     alertmanager:
       labels:
         - name: tenant
@@ -53,6 +61,14 @@ tenants:
         - name: environment
           value: production
   - name: staging
+    loki:
+      policies:
+        - name: tenant
+          match: 'true'
+          mode: replace
+          matchers:
+            - {name: tenant, operator: "=", from_attribute: tenant_id}
+            - {name: environment, operator: "=", value: staging}
     alertmanager:
       labels:
         - name: tenant
@@ -82,8 +98,12 @@ tenants:
 	t.Cleanup(func() { _ = connection.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	for _, test := range []struct{ tenant, environment string }{{"prod", "production"}, {"staging", "staging"}} {
-		t.Run(test.tenant, func(t *testing.T) {
+	for _, test := range []struct{ tenant, environment, path string }{
+		{"prod", "production", "/api/v2/alerts"}, {"staging", "staging", "/api/v2/alerts"},
+		{"prod", "production", "/loki/api/v1/query_range?query=%7Bapp%3D%22api%22%7D"},
+		{"staging", "staging", "/loki/api/v1/query_range?query=%7Bapp%3D%22api%22%7D"},
+	} {
+		t.Run(test.tenant+test.path, func(t *testing.T) {
 			stream, err := extprocv3.NewExternalProcessorClient(connection).Process(ctx)
 			if err != nil {
 				t.Fatal(err)
@@ -96,7 +116,7 @@ tenants:
 			if err := stream.Send(&extprocv3.ProcessingRequest{
 				MetadataContext: &corev3.Metadata{FilterMetadata: map[string]*structpb.Struct{"test.identity": metadata}},
 				Request: &extprocv3.ProcessingRequest_RequestHeaders{RequestHeaders: &extprocv3.HttpHeaders{Headers: &corev3.HeaderMap{Headers: []*corev3.HeaderValue{
-					{Key: ":method", RawValue: []byte("GET")}, {Key: ":path", RawValue: []byte("/api/v2/alerts")},
+					{Key: ":method", RawValue: []byte("GET")}, {Key: ":path", RawValue: []byte(test.path)},
 				}}}},
 			}); err != nil {
 				t.Fatal(err)
@@ -107,7 +127,7 @@ tenants:
 			}
 			mutations := response.GetRequestHeaders().GetResponse().GetHeaderMutation().GetSetHeaders()
 			if len(mutations) != 1 || mutations[0].Header.Key != ":path" {
-				t.Fatalf("configured Alertmanager processor was not invoked: %v", response)
+				t.Fatalf("configured processor was not invoked: %v", response)
 			}
 			path := string(mutations[0].Header.RawValue)
 			if !strings.Contains(path, "tenant%3D%22"+test.tenant+"%22") || !strings.Contains(path, "environment%3D%22"+test.environment+"%22") {
