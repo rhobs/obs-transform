@@ -27,9 +27,24 @@ import (
 	"github.com/testcontainers/testcontainers-go/network"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"golang.org/x/net/html"
+	"gopkg.in/yaml.v3"
 )
 
 func TestPlayground(t *testing.T) {
+	contents, err := os.ReadFile("compose.yaml")
+	check(t, err)
+	var compose struct {
+		Services map[string]struct{ Image string } `yaml:"services"`
+	}
+	check(t, yaml.Unmarshal(contents, &compose))
+	imageFor := func(service string) string {
+		t.Helper()
+		image := compose.Services[service].Image
+		if image == "" {
+			t.Fatalf("missing image for Compose service %q", service)
+		}
+		return image
+	}
 	config, err := NewConfig(8443)
 	check(t, err)
 	directory := t.TempDir()
@@ -58,7 +73,7 @@ func TestPlayground(t *testing.T) {
 	if !roots.AppendCertsFromPEM(certificate) {
 		t.Fatal("invalid generated certificate")
 	}
-	run("oauth2", "ghcr.io/navikt/mock-oauth2-server:6.0.6",
+	run("oauth2", imageFor("oauth2"),
 		testcontainers.WithConfigModifier(func(config *container.Config) { config.User = "0:0" }),
 		testcontainers.WithFiles(file(filepath.Join(directory, "oauth2.json"), "/etc/playground/oauth2.json"),
 			file(filepath.Join(directory, "tls.p12"), "/etc/playground/tls.p12"), file("testdata/login.html", "/etc/mock-login.html")),
@@ -66,7 +81,7 @@ func TestPlayground(t *testing.T) {
 		testcontainers.WithExposedPorts("8443/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/isalive").WithPort("8443/tcp").WithTLS(true, &tls.Config{RootCAs: roots, ServerName: "oauth2", MinVersion: tls.VersionTLS12}).WithStartupTimeout(2*time.Minute)),
 	)
-	run("alertmanager", "docker.io/prom/alertmanager:v0.35.0",
+	run("alertmanager", imageFor("alertmanager"),
 		testcontainers.WithFiles(file("testdata/alertmanager.yaml", "/etc/alertmanager/playground.yaml")),
 		testcontainers.WithCmd("--config.file=/etc/alertmanager/playground.yaml", "--storage.path=/alertmanager", "--cluster.listen-address="),
 		testcontainers.WithExposedPorts("9093/tcp"),
@@ -82,7 +97,7 @@ func TestPlayground(t *testing.T) {
 		testcontainers.WithExposedPorts("8080/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/readyz").WithPort("8080/tcp")),
 	)
-	jaeger := run("jaeger", "docker.io/jaegertracing/jaeger:2.22.0",
+	jaeger := run("jaeger", imageFor("jaeger"),
 		testcontainers.WithExposedPorts("16686/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/api/v3/services").WithPort("16686/tcp")),
 	)
@@ -95,7 +110,7 @@ func TestPlayground(t *testing.T) {
 			files = append(files, file(filepath.Join(directory, name), "/etc/playground/"+name))
 		}
 	}
-	envoy := run("envoy", "docker.io/envoyproxy/envoy:v1.39.4",
+	envoy := run("envoy", imageFor("envoy"),
 		testcontainers.WithEnv(map[string]string{"ENVOY_UID": "0"}),
 		testcontainers.WithFiles(files...),
 		testcontainers.WithCmd("-c", "/etc/playground/envoy.yaml", "--concurrency", "2", "--log-level", "error"),
@@ -104,7 +119,7 @@ func TestPlayground(t *testing.T) {
 	)
 	address, err := envoy.PortEndpoint(ctx, "8443/tcp", "")
 	check(t, err)
-	collector, err := testcontainers.Run(ctx, "docker.io/otel/opentelemetry-collector-contrib:0.135.0",
+	collector, err := testcontainers.Run(ctx, imageFor("otel-collector"),
 		testcontainers.WithHostConfigModifier(func(config *container.HostConfig) {
 			config.NetworkMode = container.NetworkMode("container:" + envoy.GetContainerID())
 		}),

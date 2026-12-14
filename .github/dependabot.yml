@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      opentelemetry:
+        patterns: ["go.opentelemetry.io/*"]
+      prometheus:
+        patterns: ["github.com/prometheus/*", "github.com/prometheus-community/*"]
+    ignore:
+      # prom-label-proxy v0.16.2 uses parser options removed in v0.316.0.
+      - dependency-name: github.com/prometheus/prometheus
+        versions: [">=0.316.0"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker-compose
+    directory: /playground
+    schedule:
+      interval: weekly
