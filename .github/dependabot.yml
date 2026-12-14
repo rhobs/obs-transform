@@ -24,7 +24,3 @@ updates:
     directory: /
     schedule:
       interval: weekly
-  - package-ecosystem: docker-compose
-    directory: /playground
-    schedule:
-      interval: weekly
