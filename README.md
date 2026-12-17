@@ -1,12 +1,16 @@
-# obs_ext_proc
+# obs-transform
 
-An Envoy external processor that applies tenant label policies to
-Prometheus, Loki, and Alertmanager requests.
+An Envoy `ext_proc` server that processes and transforms requests for
+open-source observability backends.
 
-Use it when teams share an observability backend and access needs to be
-scoped by labels such as tenant, namespace, or environment. Clients keep
-using the backend's HTTP API through your gateway; policies add the
-appropriate constraints to their requests.
+Applies policy-driven transformations to Prometheus, Loki, and Alertmanager
+queries and API requests. Common Expression Language (CEL) conditions
+select which policies apply to Prometheus and Loki requests.
+
+Use it when teams share an observability backend and requests need
+consistent label constraints for tenants, namespaces, or environments.
+Clients keep using the backend's HTTP API through your gateway; policies
+apply the configured transformations to their requests.
 
 ## Supported backends
 
@@ -27,7 +31,7 @@ metrics, structured logs, and optional OpenTelemetry tracing.
 ## How it fits
 
 Envoy handles authentication, authorization, routing, and request buffering.
-It forwards trusted identity metadata to obs_ext_proc, which applies the
+It forwards trusted identity metadata to obs-transform, which applies the
 configured tenant's policies before Envoy sends the request to the backend.
 The backend continues to store data and execute its own API operations.
 
@@ -128,7 +132,7 @@ Build from source with Go 1.27.5 or later and Make:
 
 ```sh
 make build
-./bin/obs-ext-proc -api-config=policy.yaml
+./bin/obs-transform -api-config=policy.yaml
 ```
 
 Policies are loaded once at startup. Invalid configuration prevents startup;
@@ -146,10 +150,10 @@ runs the service in pass-through mode.
 To build and run a container with your policy:
 
 ```sh
-make image-build IMAGE=obs-ext-proc:local
+make image-build IMAGE=obs-transform:local
 docker run --rm -p 9000:9000 -p 8080:8080 \
-  --mount "type=bind,src=$(pwd)/policy.yaml,dst=/etc/obs-ext-proc/policy.yaml,readonly" \
-  obs-ext-proc:local -api-config=/etc/obs-ext-proc/policy.yaml
+  --mount "type=bind,src=$(pwd)/policy.yaml,dst=/etc/obs-transform/policy.yaml,readonly" \
+  obs-transform:local -api-config=/etc/obs-transform/policy.yaml
 ```
 
 The image runs as a non-root user. The mounted policy must be readable

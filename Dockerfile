@@ -5,12 +5,12 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY pkg/ pkg/
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /obs-ext-proc ./cmd/obs-ext-proc
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /obs-transform ./cmd/obs-transform
 
 FROM scratch
 COPY LICENSE /LICENSE
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-COPY --from=build /obs-ext-proc /obs-ext-proc
+COPY --from=build /obs-transform /obs-transform
 USER 65532:65532
 EXPOSE 9000 8080
-ENTRYPOINT ["/obs-ext-proc"]
+ENTRYPOINT ["/obs-transform"]

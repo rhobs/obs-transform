@@ -32,7 +32,7 @@ static_resources:
 {{- range $issuer := .Issuers }}
                         {{$issuer}}:
                           issuer: http://oauth2:8080/{{$issuer}}
-                          audiences: [obs-ext-proc]
+                          audiences: [obs-transform]
                           from_headers: [{name: Authorization, value_prefix: "Bearer "}]
                           payload_in_metadata: claims
                           remote_jwks:

@@ -10,7 +10,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"obs_ext_proc/internal/pkg/processor"
+	"obs-transform/internal/pkg/processor"
 )
 
 func TestProcessorPrefixFilters(t *testing.T) {

@@ -1,6 +1,6 @@
 # Prometheus label policies with CEL
 
-The service implements the Prometheus and CEL policy API described here,
+obs-transform implements the Prometheus and CEL policy API described here,
 alongside Alertmanager label policies and `path_prefixes`.
 
 JWT and attribute metadata sources are declared globally. Each tenant
@@ -12,15 +12,15 @@ it to the next policy.
 
 ## Responsibilities
 
-| Component  | Responsibility                                                                                      |
-|------------|-----------------------------------------------------------------------------------------------------|
-| Gateway    | Authenticate the request, expose approved routes, select the backend, and forward trusted metadata. |
-| Authz      | Decide whether the subject may perform the requested operation for the tenant.                      |
-| ext_proc   | Evaluate the tenant's processing policies and enforce the resulting labels in PromQL.               |
-| Prometheus | Evaluate the rewritten query.                                                                       |
+| Component     | Responsibility                                                                                    |
+|---------------|---------------------------------------------------------------------------------------------------|
+| Gateway       | Authenticate the request, expose approved routes, select the backend, and forward trusted metadata. |
+| Authz         | Decide whether the subject may perform the requested operation for the tenant.                     |
+| obs-transform | Evaluate the tenant's processing policies and apply the resulting label transformations to PromQL. |
+| Prometheus    | Evaluate the rewritten query.                                                                      |
 
 ```text
-Client -> Envoy authentication -> authorization -> ext_proc -> Prometheus
+Client -> Envoy authentication -> authorization -> obs-transform -> Prometheus
 ```
 
 CEL selects which policies apply. Each Prometheus policy injects a structured

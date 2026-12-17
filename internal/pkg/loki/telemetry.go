@@ -10,10 +10,10 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"obs_ext_proc/internal/pkg/observability"
+	"obs-transform/internal/pkg/observability"
 )
 
-const tracerName = "obs_ext_proc/internal/pkg/loki"
+const tracerName = "obs-transform/internal/pkg/loki"
 
 func recordPolicy(ctx context.Context, span trace.Span, name string, result policyResult, err error, elapsed time.Duration) {
 	span.SetAttributes(

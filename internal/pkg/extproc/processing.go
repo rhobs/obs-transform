@@ -11,8 +11,8 @@ import (
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	typev3 "github.com/envoyproxy/go-control-plane/envoy/type/v3"
 
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
 )
 
 type processing struct {
@@ -103,7 +103,7 @@ func immediate(code int, message string) *extprocv3.ProcessingResponse {
 	return &extprocv3.ProcessingResponse{Response: &extprocv3.ProcessingResponse_ImmediateResponse{
 		ImmediateResponse: &extprocv3.ImmediateResponse{
 			Status: &typev3.HttpStatus{Code: typev3.StatusCode(code)},
-			Body:   []byte(message + "\n"), Details: "obs_ext_proc_rejected",
+			Body:   []byte(message + "\n"), Details: "obs_transform_rejected",
 		},
 	}}
 }

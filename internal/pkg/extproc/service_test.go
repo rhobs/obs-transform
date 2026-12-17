@@ -22,7 +22,7 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 
-	"obs_ext_proc/internal/pkg/observability"
+	"obs-transform/internal/pkg/observability"
 )
 
 func TestProcessPassThrough(t *testing.T) {

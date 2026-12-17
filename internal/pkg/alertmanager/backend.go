@@ -4,7 +4,7 @@ import (
 	"errors"
 	"time"
 
-	"obs_ext_proc/pkg/api"
+	"obs-transform/pkg/api"
 )
 
 const lookupTimeout = 500 * time.Millisecond

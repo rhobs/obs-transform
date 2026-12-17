@@ -1,4 +1,4 @@
-# Configuration
+# obs-transform configuration
 
 The [example policy](../example.api.yaml) defines an attributes source and
 Prometheus, Loki, and Alertmanager policies. Set `-api-config` to load a
@@ -308,7 +308,7 @@ This filter fragment uses the metadata namespace shown above:
     "@type": type.googleapis.com/envoy.extensions.filters.http.ext_proc.v3.ExternalProcessor
     grpc_service:
       envoy_grpc:
-        cluster_name: obs_ext_proc
+        cluster_name: obs-transform
     failure_mode_allow: false
     message_timeout: 2s
     route_cache_action: RETAIN
@@ -333,7 +333,7 @@ This filter fragment uses the metadata namespace shown above:
 Define the referenced cluster for your service address, for example:
 
 ```yaml
-- name: obs_ext_proc
+- name: obs-transform
   type: STRICT_DNS
   connect_timeout: 1s
   typed_extension_protocol_options:
@@ -342,13 +342,13 @@ Define the referenced cluster for your service address, for example:
       explicit_http_config:
         http2_protocol_options: {}
   load_assignment:
-    cluster_name: obs_ext_proc
+    cluster_name: obs-transform
     endpoints:
       - lb_endpoints:
           - endpoint:
               address:
                 socket_address:
-                  address: obs-ext-proc
+                  address: obs-transform
                   port_value: 9000
 ```
 

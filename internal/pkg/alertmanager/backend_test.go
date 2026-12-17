@@ -10,8 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/pkg/api"
 )
 
 func TestBackendSharesConnectionsAcrossTenants(t *testing.T) {

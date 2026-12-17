@@ -80,9 +80,9 @@ func (s *Stack) StartOAuth(t *testing.T, fixture string) {
 
 func (s *Stack) StartProcessor(t *testing.T, fixture string) *testcontainers.DockerContainer {
 	t.Helper()
-	image := os.Getenv("OBS_EXT_PROC_IMAGE")
+	image := os.Getenv("OBS_TRANSFORM_IMAGE")
 	if image == "" {
-		image = "obs-ext-proc:e2e"
+		image = "obs-transform:e2e"
 	}
 	container := s.Run(t, "extproc", image,
 		testcontainers.WithFiles(File(fixture, "/api.yaml")),

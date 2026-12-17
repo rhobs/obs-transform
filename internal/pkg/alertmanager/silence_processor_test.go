@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
 )
 
 const ownedMatchers = `[

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"obs_ext_proc/internal/pkg/expression"
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/expression"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/pkg/api"
 )
 
 type Processor struct {

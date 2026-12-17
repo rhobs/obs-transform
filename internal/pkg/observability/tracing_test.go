@@ -57,7 +57,7 @@ func TestTracingFlushesAndHonorsParentSampling(t *testing.T) {
 		if len(resource.ScopeSpans) != 1 || len(resource.ScopeSpans[0].Spans) != 1 || resource.ScopeSpans[0].Spans[0].Name != "root" {
 			t.Fatal("shutdown did not flush the sampled span or exported an unsampled span")
 		}
-		if attributes := resource.Resource.Attributes; len(attributes) != 1 || attributes[0].Key != "service.name" || attributes[0].Value.GetStringValue() != "obs-ext-proc" {
+		if attributes := resource.Resource.Attributes; len(attributes) != 1 || attributes[0].Key != "service.name" || attributes[0].Value.GetStringValue() != "obs-transform" {
 			t.Error("unexpected tracing resource attributes")
 		}
 	default:

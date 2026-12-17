@@ -1,6 +1,6 @@
 GO ?= go
 DOCKER ?= docker
-IMAGE ?= obs-ext-proc:e2e
+IMAGE ?= obs-transform:e2e
 E2E_PACKAGES ?= ./e2e/...
 FUZZ_TIME ?= 10s
 FUZZ_PARALLEL ?= 2
@@ -16,7 +16,7 @@ lint:
 
 build:
 	mkdir -p bin
-	$(GO) build -o bin/obs-ext-proc ./cmd/obs-ext-proc
+	$(GO) build -o bin/obs-transform ./cmd/obs-transform
 
 image-build:
 	$(DOCKER) build -t $(IMAGE) .
@@ -38,9 +38,9 @@ test-fuzz:
 	$(GO) test ./internal/pkg/loki -run='^$$' -fuzz='^FuzzFormPolicy$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
 
 vuln:
-	$(GO) tool govulncheck ./cmd/obs-ext-proc
+	$(GO) tool govulncheck ./cmd/obs-transform
 
 test-integration: test-e2e
 
 test-e2e: image-build
-	OBS_EXT_PROC_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v $(E2E_PACKAGES)
+	OBS_TRANSFORM_IMAGE=$(IMAGE) $(GO) test -tags=integration -count=1 -timeout=15m -v $(E2E_PACKAGES)

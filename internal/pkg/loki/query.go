@@ -13,10 +13,10 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
-	"obs_ext_proc/internal/pkg/expression"
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/expression"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/pkg/api"
 )
 
 var (

@@ -15,7 +15,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 
-	"obs_ext_proc/internal/pkg/observability"
+	"obs-transform/internal/pkg/observability"
 )
 
 const shutdownTimeout = 5 * time.Second

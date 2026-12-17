@@ -11,7 +11,7 @@ import (
 
 	"github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/model/labels"
-	"obs_ext_proc/internal/pkg/expression"
+	"obs-transform/internal/pkg/expression"
 )
 
 // Valid checks the attribute source and tenant policies.

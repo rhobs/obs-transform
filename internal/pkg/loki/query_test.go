@@ -11,8 +11,8 @@ import (
 	"github.com/grafana/loki/v3/pkg/logql/syntax"
 	"github.com/prometheus/prometheus/model/labels"
 
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/pkg/api"
 )
 
 func literal(name, operator, value string) api.MatcherBinding {

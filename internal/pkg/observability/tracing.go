@@ -35,7 +35,7 @@ func NewTracing(ctx context.Context, endpoint string) (*sdktrace.TracerProvider,
 		_ = connection.Close()
 		return nil, nil, err
 	}
-	service := resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName("obs-ext-proc"))
+	service := resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName("obs-transform"))
 	provider := sdktrace.NewTracerProvider(
 		sdktrace.WithBatcher(exporter),
 		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample())),

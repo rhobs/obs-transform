@@ -17,7 +17,7 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 
-	"obs_ext_proc/e2e/internal/testutil"
+	"obs-transform/e2e/internal/testutil"
 )
 
 func TestLogQLPolicies(t *testing.T) {

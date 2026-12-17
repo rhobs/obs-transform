@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"google.golang.org/protobuf/types/known/structpb"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/pkg/api"
 )
 
 func object(t *testing.T, value map[string]any) *structpb.Struct {

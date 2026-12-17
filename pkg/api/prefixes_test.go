@@ -7,7 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"obs_ext_proc/pkg/api"
+	"obs-transform/pkg/api"
 )
 
 func TestPathPrefixes(t *testing.T) {

@@ -10,11 +10,11 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
 )
 
-const tracerName = "obs_ext_proc/internal/pkg/alertmanager"
+const tracerName = "obs-transform/internal/pkg/alertmanager"
 
 func recordMutation(ctx context.Context, span trace.Span, operation string, result processor.Result, labels int) {
 	span.SetAttributes(attribute.Int("alertmanager.enforced_labels", labels))

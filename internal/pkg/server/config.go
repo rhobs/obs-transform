@@ -17,7 +17,7 @@ type Config struct {
 }
 
 func ParseFlags(args []string) (Config, error) {
-	flags := flag.NewFlagSet("obs-ext-proc", flag.ContinueOnError)
+	flags := flag.NewFlagSet("obs-transform", flag.ContinueOnError)
 	var config Config
 	flags.StringVar(&config.APIConfigPath, "api-config", "", "path to tenant policy YAML; omit for pass-through")
 	flags.StringVar(&config.GRPCAddr, "grpc-addr", ":9000", "gRPC external processing listen address")

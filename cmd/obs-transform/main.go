@@ -13,14 +13,14 @@ import (
 
 	"go.opentelemetry.io/otel"
 
-	"obs_ext_proc/internal/pkg/alertmanager"
-	"obs_ext_proc/internal/pkg/extproc"
-	"obs_ext_proc/internal/pkg/loki"
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/internal/pkg/prometheus"
-	"obs_ext_proc/internal/pkg/server"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/alertmanager"
+	"obs-transform/internal/pkg/extproc"
+	"obs-transform/internal/pkg/loki"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/internal/pkg/prometheus"
+	"obs-transform/internal/pkg/server"
+	"obs-transform/pkg/api"
 )
 
 func main() {

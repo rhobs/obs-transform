@@ -15,8 +15,8 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
-	"obs_ext_proc/internal/pkg/extproc"
-	"obs_ext_proc/internal/pkg/observability"
+	"obs-transform/internal/pkg/extproc"
+	"obs-transform/internal/pkg/observability"
 )
 
 func TestReadiness(t *testing.T) {

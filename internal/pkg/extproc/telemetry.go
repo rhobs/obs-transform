@@ -15,7 +15,7 @@ import (
 	grpccodes "google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"obs_ext_proc/internal/pkg/observability"
+	"obs-transform/internal/pkg/observability"
 )
 
 func recordMessage(ctx context.Context, span trace.Span, stage string, response *extprocv3.ProcessingResponse, matched bool, elapsed time.Duration) {

@@ -7,7 +7,7 @@ import (
 	extprocv3 "github.com/envoyproxy/go-control-plane/envoy/service/ext_proc/v3"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"obs_ext_proc/internal/pkg/processor"
+	"obs-transform/internal/pkg/processor"
 )
 
 func resolveInputs(config Config, request *extprocv3.ProcessingRequest) (string, *processor.Inputs) {

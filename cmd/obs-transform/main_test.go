@@ -16,9 +16,9 @@ import (
 	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/server"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/server"
+	"obs-transform/pkg/api"
 )
 
 func TestRunValidatesPolicyBeforeListening(t *testing.T) {

@@ -21,10 +21,10 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/internal/pkg/prometheus"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/internal/pkg/prometheus"
+	"obs-transform/pkg/api"
 )
 
 func TestProcessorSelectionAndMapping(t *testing.T) {

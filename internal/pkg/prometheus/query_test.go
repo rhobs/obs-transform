@@ -18,9 +18,9 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/pkg/api"
 )
 
 func literal(name, operator, value string) api.MatcherBinding {

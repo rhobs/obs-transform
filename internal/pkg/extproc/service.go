@@ -12,9 +12,9 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"obs_ext_proc/internal/pkg/observability"
-	"obs_ext_proc/internal/pkg/processor"
-	"obs_ext_proc/pkg/api"
+	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
+	"obs-transform/pkg/api"
 )
 
 // Service implements Envoy's v3 external processing protocol.
@@ -77,7 +77,7 @@ func (s *Service) processStream(stream extprocv3.ExternalProcessor_ProcessServer
 }
 
 func (s *Service) processMessage(ctx context.Context, stage string, request *extprocv3.ProcessingRequest, response *extprocv3.ProcessingResponse, state *processing) *extprocv3.ProcessingResponse {
-	ctx, span := otel.Tracer("obs_ext_proc/internal/pkg/extproc").Start(ctx, "ext_proc."+stage)
+	ctx, span := otel.Tracer("obs-transform/internal/pkg/extproc").Start(ctx, "ext_proc."+stage)
 	defer span.End()
 
 	started := time.Now()

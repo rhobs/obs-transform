@@ -1,4 +1,4 @@
-module obs_ext_proc
+module obs-transform
 
 go 1.27.5
 

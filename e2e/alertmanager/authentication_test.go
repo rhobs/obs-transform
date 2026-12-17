@@ -18,7 +18,7 @@ import (
 
 func (s *suite) testAuthentication(t *testing.T) {
 	parts := strings.Split(s.prodToken, ".")
-	parts[1] = base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"http://oauth2:8080/e2e","aud":"obs-ext-proc","tenant_id":"staging"}`))
+	parts[1] = base64.RawURLEncoding.EncodeToString([]byte(`{"iss":"http://oauth2:8080/e2e","aud":"obs-transform","tenant_id":"staging"}`))
 	for _, test := range []struct {
 		name, token string
 		status      int

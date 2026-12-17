@@ -17,7 +17,7 @@ import (
 	"github.com/prometheus/common/model"
 	"github.com/prometheus/prometheus/prompb"
 
-	"obs_ext_proc/e2e/internal/testutil"
+	"obs-transform/e2e/internal/testutil"
 )
 
 type bearerTransport struct {
