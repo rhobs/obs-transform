@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"obs-transform/internal/pkg/processor"
 	"obs-transform/pkg/api"
 )
 
@@ -25,14 +26,15 @@ func NewBackend(config api.AlertmanagerConfig) (*Backend, error) {
 	return &Backend{client: client}, nil
 }
 
-func (b *Backend) NewProcessor(policy *api.AlertmanagerPolicy) (*Processor, error) {
+func (b *Backend) NewProcessor(policy *api.BackendPolicy) (*Processor, error) {
 	if policy == nil {
 		return nil, errors.New("alertmanager policy is required")
 	}
-	if err := policy.Valid(); err != nil {
+	policies, err := processor.CompilePolicies(policy)
+	if err != nil {
 		return nil, err
 	}
-	return &Processor{policy: policy, client: b.client}, nil
+	return &Processor{prefixes: append([]string(nil), policy.PathPrefixes...), policies: policies, client: b.client}, nil
 }
 
 func (b *Backend) Close() { b.client.CloseIdleConnections() }

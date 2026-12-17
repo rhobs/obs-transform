@@ -4,6 +4,7 @@
     {
       "issuerId": "e2e",
       "requestMappings": [
+        {"requestParam": "identity", "match": "prod-reader", "claims": {"aud": ["obs-transform"], "tenant_id": "prod-west", "namespace": "payments", "reader": true}},
         {"requestParam": "identity", "match": "prod", "claims": {"aud": ["obs-transform"], "tenant_id": "prod-west", "namespace": "payments"}},
         {"requestParam": "identity", "match": "staging", "claims": {"aud": ["obs-transform"], "tenant_id": "staging", "namespace": "payments"}},
         {"requestParam": "identity", "match": "other-namespace", "claims": {"aud": ["obs-transform"], "tenant_id": "prod-west", "namespace": "other"}},

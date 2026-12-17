@@ -14,6 +14,7 @@ func TestAlertmanagerE2E(t *testing.T) {
 
 	t.Run("authentication", s.testAuthentication)
 	t.Run("alert labels", s.testAlertLabels)
+	t.Run("conditional policies", s.testConditionalPolicies)
 	t.Run("alert isolation and filters", s.testAlertIsolation)
 	t.Run("silence lifecycle", s.testSilenceLifecycle)
 	t.Run("silence ownership", s.testSilenceOwnership)

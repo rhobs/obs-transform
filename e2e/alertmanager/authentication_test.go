@@ -43,7 +43,7 @@ func (s *suite) testAuthentication(t *testing.T) {
 }
 
 func (s *suite) testRequiredAttributes(t *testing.T) {
-	for _, identity := range []string{"missing-namespace", "empty-namespace", "invalid-namespace"} {
+	for _, identity := range []string{"missing-namespace", "invalid-namespace"} {
 		t.Run(identity, func(t *testing.T) {
 			client := s.api(t, s.Proxy, s.Token(t, identity))
 			_, err := client.Alert.GetAlerts(alert.NewGetAlertsParamsWithContext(t.Context()))

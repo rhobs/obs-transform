@@ -17,6 +17,7 @@ import (
 	httptransport "github.com/go-openapi/runtime/client"
 	"github.com/go-openapi/strfmt"
 	silenceapi "github.com/prometheus/alertmanager/api/v2/client/silence"
+	"github.com/prometheus/prometheus/model/labels"
 )
 
 var (
@@ -78,8 +79,8 @@ func consumeLookupJSON(reader io.Reader, value any) error {
 	return runtime.JSONConsumer().Consume(bytes.NewReader(body), value)
 }
 
-// Check requires an exact positive equality matcher for every enforced label.
-func (c *SilenceClient) Check(ctx context.Context, id string, required []Label) error {
+// Check requires each policy matcher to be implied by the existing silence.
+func (c *SilenceClient) Check(ctx context.Context, id string, required []*labels.Matcher) error {
 	if !silenceIDPattern.MatchString(id) {
 		return ErrInvalidSilenceID
 	}
@@ -101,12 +102,27 @@ func (c *SilenceClient) Check(ctx context.Context, id string, required []Label) 
 	if len(required) == 0 {
 		return ErrForeignSilence
 	}
-	for _, label := range required {
+	for _, required := range required {
 		found := false
 		for _, matcher := range response.Payload.Matchers {
-			if matcher != nil && matcher.Name != nil && *matcher.Name == label.Name &&
-				matcher.Value != nil && *matcher.Value == label.Value &&
-				matcher.IsRegex != nil && !*matcher.IsRegex && (matcher.IsEqual == nil || *matcher.IsEqual) {
+			if matcher == nil || matcher.Name == nil || *matcher.Name != required.Name ||
+				matcher.Value == nil || matcher.IsRegex == nil {
+				continue
+			}
+			equal := matcher.IsEqual == nil || *matcher.IsEqual
+			kind := labels.MatchEqual
+			if *matcher.IsRegex {
+				kind = labels.MatchRegexp
+			}
+			if !equal {
+				if *matcher.IsRegex {
+					kind = labels.MatchNotRegexp
+				} else {
+					kind = labels.MatchNotEqual
+				}
+			}
+			if (kind == required.Type && *matcher.Value == required.Value) ||
+				(kind == labels.MatchEqual && required.Matches(*matcher.Value)) {
 				found = true
 				break
 			}

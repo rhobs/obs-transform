@@ -19,16 +19,16 @@ func literal(name, operator, value string) api.MatcherBinding {
 	return api.MatcherBinding{Name: name, Operator: operator, Value: &value}
 }
 
-func step(mode string, matchers ...api.MatcherBinding) api.QueryPolicy {
-	return api.QueryPolicy{Name: mode, Match: "true", Mode: mode, Matchers: matchers}
+func step(mode string, matchers ...api.MatcherBinding) api.Policy {
+	return api.Policy{Name: mode, Match: "true", Mode: mode, Matchers: matchers}
 }
 
-func newProcessor(t *testing.T, policies ...api.QueryPolicy) *Processor {
+func newProcessor(t *testing.T, policies ...api.Policy) *Processor {
 	t.Helper()
 	for i := range policies {
 		policies[i].Name += strings.Repeat("-", i)
 	}
-	p, err := NewProcessor(&api.LokiPolicy{Policies: policies})
+	p, err := NewProcessor(&api.BackendPolicy{Policies: policies})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,12 +82,12 @@ func TestOrderedPipeline(t *testing.T) {
 	b := step("replace", literal("replica", "=", "rep-b"), literal("replica", "!=", "rep-c"), literal("replica", "=", "rep-b"))
 	for _, test := range []struct {
 		name     string
-		policies []api.QueryPolicy
+		policies []api.Policy
 		want     []string
 	}{
-		{"append", []api.QueryPolicy{a}, []string{`app="api"`, `replica!="rep-a"`, `replica=~"rep.*"`}},
-		{"append then replace", []api.QueryPolicy{a, b}, []string{`app="api"`, `replica!="rep-c"`, `replica="rep-b"`}},
-		{"replace then append", []api.QueryPolicy{b, a}, []string{`app="api"`, `replica!="rep-a"`, `replica!="rep-c"`, `replica="rep-b"`, `replica=~"rep.*"`}},
+		{"append", []api.Policy{a}, []string{`app="api"`, `replica!="rep-a"`, `replica=~"rep.*"`}},
+		{"append then replace", []api.Policy{a, b}, []string{`app="api"`, `replica!="rep-c"`, `replica="rep-b"`}},
+		{"replace then append", []api.Policy{b, a}, []string{`app="api"`, `replica!="rep-a"`, `replica!="rep-c"`, `replica="rep-b"`, `replica=~"rep.*"`}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			updated, err := newProcessor(t, test.policies...).rewrite(t.Context(), `{app="api",replica!="rep-a"}`, nil)
@@ -111,7 +111,7 @@ func TestOrderedPipeline(t *testing.T) {
 }
 
 func TestBindingsAndAtomicFailure(t *testing.T) {
-	bad := api.QueryPolicy{Name: "binding", Match: "true", Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "organization.id"}}}
+	bad := api.Policy{Name: "binding", Match: "true", Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "organization.id"}}}
 	for _, value := range []any{nil, 42, map[string]any{"id": "nested"}, "["} {
 		p := newProcessor(t, step("append", literal("tenant", "=", "west")), bad, step("replace", literal("scope", "=", "fixed")))
 		updated, err := p.rewrite(t.Context(), `{app="api"}`, &processor.Inputs{Attributes: map[string]any{"organization.id": value}})

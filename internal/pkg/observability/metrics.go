@@ -22,11 +22,11 @@ func NewMetrics() *Metrics {
 	registry := prometheus.NewRegistry()
 	policies := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "ext_proc_policy_evaluations_total",
-		Help: "Query policy executions by configured tenant, policy, and outcome.",
+		Help: "Request policy executions by configured tenant, policy, and outcome.",
 	}, []string{"tenant", "policy", "outcome"})
 	policyDuration := prometheus.NewHistogramVec(prometheus.HistogramOpts{
 		Name:    "ext_proc_policy_duration_seconds",
-		Help:    "Query policy execution time by configured tenant and policy.",
+		Help:    "Request policy execution time by configured tenant and policy.",
 		Buckets: prometheus.ExponentialBuckets(0.00001, 10, 6),
 	}, []string{"tenant", "policy"})
 	lookups := prometheus.NewHistogramVec(prometheus.HistogramOpts{

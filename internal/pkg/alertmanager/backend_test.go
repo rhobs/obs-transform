@@ -37,7 +37,7 @@ func TestBackendSharesConnectionsAcrossTenants(t *testing.T) {
 	t.Cleanup(backend.Close)
 	var checks []func()
 	for _, id := range []string{testSilenceID, stagingID} {
-		policy := &api.AlertmanagerPolicy{Labels: []api.LabelBinding{{Name: "tenant", Value: stringPtr(tenants[id])}}}
+		policy := &api.BackendPolicy{Policies: []api.Policy{{Name: "tenant", Match: "true", Mode: "replace", Matchers: []api.MatcherBinding{{Name: "tenant", Operator: "=", Value: stringPtr(tenants[id])}}}}}
 		selected, err := backend.NewProcessor(policy)
 		if err != nil {
 			t.Fatal(err)

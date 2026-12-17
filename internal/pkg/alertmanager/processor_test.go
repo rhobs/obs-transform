@@ -91,7 +91,7 @@ func TestProcessorRejections(t *testing.T) {
 		code   int
 	}{
 		{"missing attribute", func(_ *processor.Headers, a *processor.Inputs) { delete(a.Attributes, "namespace") }, nil, 403},
-		{"empty attribute", func(_ *processor.Headers, a *processor.Inputs) { a.Attributes["namespace"] = "" }, nil, 403},
+		{"non-string attribute", func(_ *processor.Headers, a *processor.Inputs) { a.Attributes["namespace"] = 42 }, nil, 403},
 		{"unbuffered body", func(h *processor.Headers, _ *processor.Inputs) { h.Buffered = false }, nil, 500},
 		{"gzip", func(h *processor.Headers, _ *processor.Inputs) { h.ContentEncoding = "gzip" }, nil, 415},
 		{"wrong content type", func(h *processor.Headers, _ *processor.Inputs) { h.ContentType = "text/plain" }, nil, 415},
@@ -165,12 +165,12 @@ func TestProcessorRequestState(t *testing.T) {
 	}
 }
 
-func testPolicy() *api.AlertmanagerPolicy {
-	return &api.AlertmanagerPolicy{Labels: []api.LabelBinding{
-		{Name: "tenant", FromAttribute: "requested_tenant"},
-		{Name: "namespace", FromAttribute: "namespace"},
-		{Name: "environment", Value: stringPtr("production")},
-	}}
+func testPolicy() *api.BackendPolicy {
+	return &api.BackendPolicy{Policies: []api.Policy{{Name: "scope", Match: "true", Mode: "replace", Matchers: []api.MatcherBinding{
+		{Name: "tenant", Operator: "=", FromAttribute: "requested_tenant"},
+		{Name: "namespace", Operator: "=", FromAttribute: "namespace"},
+		{Name: "environment", Operator: "=", Value: stringPtr("production")},
+	}}}}
 }
 
 func testBackend(t *testing.T, upstream string) *Backend {

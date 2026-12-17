@@ -59,6 +59,7 @@ static_resources:
                       metadata_options:
                         forwarding_namespaces:
                           untyped: [envoy.filters.http.jwt_authn]
+                      request_attributes: [request.method]
                       processing_mode:
                         request_header_mode: SEND
                         response_header_mode: SKIP

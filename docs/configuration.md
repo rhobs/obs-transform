@@ -19,13 +19,20 @@ tenants:
   - name: team-a
     alertmanager:
       path_prefixes: ["", /alertmanager]
-      labels:
-        - name: tenant
-          from_attribute: tenant_id
-        - name: namespace
-          from_attribute: namespace
-        - name: environment
-          value: production
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              from_attribute: tenant_id
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+            - name: environment
+              operator: "="
+              value: production
 ```
 
 ## Trusted attributes
@@ -60,8 +67,8 @@ Deployments must arrange for the configured metadata to come from their
 trusted authentication or authorization filters. The API selects inputs;
 it does not authenticate the caller.
 
-Each Alertmanager label declares exactly one literal `value` or
-`from_attribute` field. Literal and resolved values must be nonempty strings.
+Each matcher declares an `operator` and exactly one literal `value` or
+`from_attribute` field. Literal and resolved values are strings and may be empty.
 Values are used unchanged, including whitespace. Quote numeric or Boolean
 text, such as `value: "123"` or `value: "true"`; YAML numbers and Booleans
 are rejected.
@@ -70,9 +77,9 @@ Configuration requires an attributes source with `namespace`, `key`, and
 `tenant` settings and at least one tenant policy. Each tenant configures
 Prometheus, Loki, Alertmanager, or a combination. Prometheus and Loki query
 mounts must resolve to distinct paths. Alertmanager policies require a global
-Alertmanager `upstream` URL and at least one label. Query-only
+Alertmanager `upstream` URL and at least one matcher policy. Query-only
 configurations need no upstream. Tenant names are unique across the file.
-Alertmanager label names are unique within a policy. Names, namespaces,
+Repeated matcher label names are allowed. Names, namespaces,
 field references, and path components must be nonempty and have no
 surrounding whitespace or control characters. Attribute
 values are supplied at request time and are not validated against a separate
@@ -116,29 +123,31 @@ The request processor follows these rules:
   passes through unchanged.
 - The forwarding proxy owns endpoint exposure and authorization. Global
   status/configuration APIs, receivers, and static assets pass through.
-- For a matched tenant, resolve every configured label before changing the
-  request. Reject the request if a required label input is missing, empty,
-  or not a string. Do not apply a partial policy.
-- Policy values replace caller-supplied values for the same label name.
-  For matcher lists, replace all same-name matchers with one equality
-  matcher. Preserve unrelated labels, matchers, parameters, and body fields.
+- Evaluate the ordered CEL policies using the same inputs, matcher bindings,
+  and modes as Prometheus and Loki. Resolve bindings only for matching policies.
+- `append`, the default, retains existing matchers; `replace` removes all
+  existing matchers for the names supplied by that policy before adding its
+  matchers. A nonmatch leaves the request unchanged.
+- Alert writes require the resulting matchers to express one equality value
+  per label name. Regex, negative, or conflicting equality matchers return `400`.
 
 An Alertmanager policy applies to all these label-bearing operations:
 
 | Request | Transformation |
 | --- | --- |
-| `GET/HEAD /api/v2/alerts` | Enforce labels as `filter` equality matchers. |
-| `GET/HEAD /api/v2/alerts/groups` | Enforce labels as `filter` equality matchers. |
-| `GET/HEAD /api/v2/silences` | Enforce labels as `filter` equality matchers. |
+| `GET/HEAD /api/v2/alerts` | Apply policies to the `filter` matchers. |
+| `GET/HEAD /api/v2/alerts/groups` | Apply policies to the `filter` matchers. |
+| `GET/HEAD /api/v2/silences` | Apply policies to the `filter` matchers. |
 | `POST /api/v2/alerts` | Set labels on every alert in the request array. |
 | `POST /api/v2/silences` | Check existing ownership for updates, then enforce matchers. |
 | `GET/HEAD /api/v2/silence/{id}` | Check ownership before forwarding the read. |
 | `DELETE /api/v2/silence/{id}` | Check ownership before forwarding expiration. |
 
 For a matched silence read, expiration, or update, the processor first reads
-the existing silence from `upstream`. Every configured label must have an
-exact positive equality matcher with the resolved value. Regex and negative
-matchers do not prove ownership. A missing or foreign silence returns `404`.
+the existing silence from `upstream`. Each effective policy matcher must
+appear unchanged on the silence or be satisfied by an explicit equality
+matcher for that label. Other matcher relationships are not inferred.
+A missing or foreign silence returns `404`.
 Forwarded update bodies retain their requested ID after the ownership check
 and matcher injection.
 Malformed IDs and ambiguous JSON `id` field casing are rejected on matched
@@ -162,8 +171,8 @@ buffer limits in Envoy.
 
 | Condition for a matched request | HTTP response |
 | --- | --- |
-| Missing, empty, or non-string label attribute | `403` |
-| Malformed filters or invalid JSON structure | `400` |
+| Missing or non-string matcher attribute | `403` |
+| Malformed filters, invalid JSON, or unrepresentable alert labels | `400` |
 | Missing JSON body | `400` |
 | Unsupported content type or content encoding | `415` |
 | Write body mode is missing or is not `BUFFERED` | `500` |

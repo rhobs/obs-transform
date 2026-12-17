@@ -38,15 +38,14 @@ func (a API) Valid() error {
 			return fmt.Errorf("tenants[%d]: duplicate tenant name %q", i, tenant.Name)
 		}
 		seen[tenant.Name] = true
-		var queryPolicies []QueryPolicy
-		if tenant.Prometheus != nil {
-			queryPolicies = append(queryPolicies, tenant.Prometheus.Policies...)
-		}
-		if tenant.Loki != nil {
-			queryPolicies = append(queryPolicies, tenant.Loki.Policies...)
+		var policies []Policy
+		for _, backend := range []*BackendPolicy{tenant.Prometheus, tenant.Loki, tenant.Alertmanager} {
+			if backend != nil {
+				policies = append(policies, backend.Policies...)
+			}
 		}
 		if a.DataSources.JWT == nil {
-			for _, policy := range queryPolicies {
+			for _, policy := range policies {
 				program, err := expression.Compile(policy.Match)
 				if err != nil {
 					return err
@@ -132,26 +131,6 @@ func (c AlertmanagerConfig) Valid() error {
 	return nil
 }
 
-func (p AlertmanagerPolicy) Valid() error {
-	if err := validPrefixes(p.PathPrefixes); err != nil {
-		return err
-	}
-	if len(p.Labels) == 0 {
-		return errors.New("labels must contain at least one label")
-	}
-	seen := make(map[string]bool, len(p.Labels))
-	for i, label := range p.Labels {
-		if err := label.Valid(); err != nil {
-			return fmt.Errorf("labels[%d]: %w", i, err)
-		}
-		if seen[label.Name] {
-			return fmt.Errorf("labels[%d]: duplicate label name %q", i, label.Name)
-		}
-		seen[label.Name] = true
-	}
-	return nil
-}
-
 func validPrefixes(values []string) error {
 	if values != nil && len(values) == 0 {
 		return errors.New("path_prefixes must contain at least one prefix")
@@ -176,7 +155,7 @@ func validPrefixes(values []string) error {
 	return nil
 }
 
-func (p PrometheusPolicy) Valid() error {
+func (p BackendPolicy) Valid() error {
 	if err := validPrefixes(p.PathPrefixes); err != nil {
 		return err
 	}
@@ -196,11 +175,7 @@ func (p PrometheusPolicy) Valid() error {
 	return nil
 }
 
-func (p LokiPolicy) Valid() error {
-	return PrometheusPolicy(p).Valid()
-}
-
-func (p QueryPolicy) Valid() error {
+func (p Policy) Valid() error {
 	if err := required("name", p.Name); err != nil {
 		return err
 	}
@@ -259,22 +234,6 @@ func (m MatcherBinding) Resolve(value string) (*labels.Matcher, error) {
 		return nil, errors.New("operator must be =, !=, =~, or !~")
 	}
 	return labels.NewMatcher(operator, m.Name, value)
-}
-
-func (l LabelBinding) Valid() error {
-	if err := required("name", l.Name); err != nil {
-		return err
-	}
-	if (l.Value != nil) == (l.FromAttribute != "") {
-		return errors.New("exactly one of value or from_attribute is required")
-	}
-	if l.Value != nil {
-		if *l.Value == "" {
-			return errors.New("value must not be empty")
-		}
-		return nil
-	}
-	return required("from_attribute", l.FromAttribute)
 }
 
 func required(field, value string) error {

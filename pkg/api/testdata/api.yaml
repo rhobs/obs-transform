@@ -8,17 +8,30 @@ alertmanager:
 tenants:
   - name: prod-west
     alertmanager:
-      labels:
-        - name: tenant
-          from_attribute: requested_tenant
-        - name: namespace
-          from_attribute: namespace
-        - name: environment
-          value: production
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              from_attribute: requested_tenant
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+            - name: environment
+              operator: "="
+              value: production
   - name: staging
     alertmanager:
-      labels:
-        - name: tenant
-          from_attribute: requested_tenant
-        - name: environment
-          value: staging
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              from_attribute: requested_tenant
+            - name: environment
+              operator: "="
+              value: staging

@@ -5,7 +5,7 @@ open-source observability backends.
 
 Applies policy-driven transformations to Prometheus, Loki, and Alertmanager
 queries and API requests. Common Expression Language (CEL) conditions
-select which policies apply to Prometheus and Loki requests.
+select which policies apply to each request.
 
 Use it when teams share an observability backend and requests need
 consistent label constraints for tenants, namespaces, or environments.
@@ -20,10 +20,9 @@ apply the configured transformations to their requests.
 | Loki         | Applies label matchers to LogQL log and metric queries.                       | Restrict which indexed log streams a caller can query, including selectors in pipelines and metric expressions.  |
 | Alertmanager | Filters alert and silence reads, labels writes, and checks silence ownership. | Share an Alertmanager while controlling which alerts and silences each tenant can see or change.                 |
 
-Prometheus and Loki support ordered, conditional policies using CEL.
+All three backends support ordered, conditional matcher policies using CEL.
 Conditions can use trusted caller attributes, verified JWT claims, and
-Envoy request properties. Alertmanager uses configured equality labels
-for filtering, writes, and ownership.
+Envoy request properties.
 
 The service supports multiple tenants and API mount paths, Prometheus
 metrics, structured logs, and optional OpenTelemetry tracing.

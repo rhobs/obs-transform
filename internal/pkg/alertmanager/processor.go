@@ -10,16 +10,18 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/prometheus/prometheus/model/labels"
 	"go.opentelemetry.io/otel"
 
+	"obs-transform/internal/pkg/observability"
 	"obs-transform/internal/pkg/processor"
-	"obs-transform/pkg/api"
 )
 
 // Processor applies one tenant's Alertmanager policy.
 type Processor struct {
-	policy *api.AlertmanagerPolicy
-	client *SilenceClient
+	prefixes []string
+	policies []processor.Policy
+	client   *SilenceClient
 }
 
 func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Headers, attributes *processor.Inputs) (processor.Request, processor.Result) {
@@ -27,15 +29,29 @@ func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Header
 	if err != nil || target.IsAbs() || target.Host != "" {
 		return nil, processor.Result{}
 	}
-	operation, apiPath := matchPath(headers.Method, target.Path, p.policy.PathPrefixes)
+	operation, apiPath := matchPath(headers.Method, target.Path, p.prefixes)
 	if operation == None {
 		return nil, processor.Result{}
 	}
-	labels, err := resolveLabels(p.policy, attributes)
-	if err != nil {
-		return nil, processor.Reject(http.StatusForbidden, "Invalid processing attributes")
+	request := &request{operation: operation, client: p.client}
+	for _, policy := range p.policies {
+		started := time.Now()
+		result, err := policy.Evaluate(ctx, attributes)
+		observability.ObservePolicy(ctx, policy.Name, result.Outcome, time.Since(started))
+		switch {
+		case errors.Is(err, processor.ErrAttributes), errors.Is(err, processor.ErrJWT):
+			return request, processor.Reject(http.StatusForbidden, "Invalid processing attributes")
+		case err != nil:
+			return request, processor.Reject(http.StatusInternalServerError, "Request policy processing failed")
+		}
+		if result.Outcome == "applied" {
+			request.policies = append(request.policies, transformation{policy.Mode, result.Matchers})
+		}
 	}
-	request := &request{operation: operation, labels: labels, client: p.client}
+	if len(request.policies) == 0 {
+		return request, processor.Result{}
+	}
+	request.scope = applyPolicies(nil, request.policies)
 	switch operation {
 	case SilenceResource:
 		id := strings.TrimPrefix(apiPath, "/api/v2/silence/")
@@ -62,7 +78,8 @@ func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Header
 
 type request struct {
 	operation Operation
-	labels    []Label
+	policies  []transformation
+	scope     []*labels.Matcher
 	client    *SilenceClient
 	wroteBody bool
 }
@@ -72,16 +89,19 @@ func (r *request) processFilters(ctx context.Context, target *url.URL) processor
 	ctx, span := otel.Tracer(tracerName).Start(ctx, operation)
 	defer span.End()
 
-	path, err := FilterPath(target, r.labels)
+	path, err := FilterPath(target, r.policies)
 	result := processor.Result{Path: path}
 	if err != nil {
 		result = processor.Reject(http.StatusBadRequest, "Invalid Alertmanager filters")
 	}
-	recordMutation(ctx, span, operation, result, len(r.labels))
+	recordMutation(ctx, span, operation, result, len(r.scope))
 	return result
 }
 
 func (r *request) ProcessBody(ctx context.Context, body []byte) processor.Result {
+	if len(r.policies) == 0 {
+		return processor.Result{}
+	}
 	var operation string
 	switch r.operation {
 	case Alerts:
@@ -95,7 +115,7 @@ func (r *request) ProcessBody(ctx context.Context, body []byte) processor.Result
 	defer span.End()
 
 	result := r.processBody(ctx, body)
-	recordMutation(ctx, span, operation, result, len(r.labels))
+	recordMutation(ctx, span, operation, result, len(r.scope))
 	return result
 }
 
@@ -118,7 +138,10 @@ func (r *request) processBody(ctx context.Context, body []byte) processor.Result
 			}
 		}
 	}
-	mutated, err := Body(r.operation, body, r.labels)
+	mutated, err := Body(r.operation, body, r.policies)
+	if errors.Is(err, errAlertMatchers) {
+		return processor.Reject(http.StatusBadRequest, err.Error())
+	}
 	if err != nil {
 		return processor.Reject(http.StatusBadRequest, "Invalid Alertmanager JSON body")
 	}
@@ -130,11 +153,11 @@ func (r *request) checkOwnership(ctx context.Context, id string) processor.Resul
 	defer span.End()
 
 	started := time.Now()
-	err := r.client.Check(ctx, id, r.labels)
+	err := r.client.Check(ctx, id, r.scope)
 	elapsed := time.Since(started)
 	outcome, result := ownershipResult(err)
 
-	recordLookup(ctx, span, outcome, result, len(r.labels), elapsed)
+	recordLookup(ctx, span, outcome, result, len(r.scope), elapsed)
 	return result
 }
 
@@ -153,21 +176,4 @@ func ownershipResult(err error) (string, processor.Result) {
 	default:
 		return "error", processor.Reject(http.StatusBadGateway, "Silence lookup failed")
 	}
-}
-
-func resolveLabels(policy *api.AlertmanagerPolicy, attributes *processor.Inputs) ([]Label, error) {
-	resolved := make([]Label, 0, len(policy.Labels))
-	for _, binding := range policy.Labels {
-		var value string
-		if binding.Value != nil {
-			value = *binding.Value
-		} else {
-			value, _ = attributes.Attribute(binding.FromAttribute)
-		}
-		if value == "" || !utf8.ValidString(value) {
-			return nil, errors.New("label value must be a nonempty UTF-8 string")
-		}
-		resolved = append(resolved, Label{Name: binding.Name, Value: value})
-	}
-	return resolved, nil
 }

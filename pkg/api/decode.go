@@ -48,7 +48,8 @@ func Decode(reader io.Reader) (API, error) {
 
 func stringScalars(node *yaml.Node, path []string) error {
 	location := strings.Join(path, ".")
-	allowEmpty := location == "tenants.*.prometheus.policies.*.matchers.*.value" ||
+	allowEmpty := location == "tenants.*.alertmanager.policies.*.matchers.*.value" ||
+		location == "tenants.*.prometheus.policies.*.matchers.*.value" ||
 		location == "tenants.*.loki.policies.*.matchers.*.value" || location == "tenants.*.loki.path_prefixes.*" ||
 		location == "tenants.*.prometheus.path_prefixes.*" || location == "tenants.*.alertmanager.path_prefixes.*"
 	if node.Kind == yaml.ScalarNode && node.Tag != "!!merge" {

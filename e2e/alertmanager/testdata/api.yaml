@@ -1,4 +1,6 @@
 data_sources:
+  jwt:
+    namespace: envoy.filters.http.jwt_authn
   attributes:
     namespace: envoy.filters.http.jwt_authn
     key: claims
@@ -9,20 +11,48 @@ tenants:
   - name: prod-west
     alertmanager:
       path_prefixes: ["", /alertmanager]
-      labels:
-        - name: tenant
-          from_attribute: tenant_id
-        - name: namespace
-          from_attribute: namespace
-        - name: environment
-          value: production
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              from_attribute: tenant_id
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+        - name: production-environment
+          match: 'jwt.tenant_id == "prod-west" && envoy.request.method in ["GET", "HEAD", "POST", "DELETE"]'
+          mode: replace
+          matchers:
+            - name: environment
+              operator: "="
+              value: production
+        - name: reader-pattern
+          match: 'has(jwt.reader) && jwt.reader'
+          matchers:
+            - name: alertname
+              operator: "=~"
+              value: Labels.*
   - name: staging
     alertmanager:
       path_prefixes: ["", /alertmanager]
-      labels:
-        - name: tenant
-          from_attribute: tenant_id
-        - name: namespace
-          from_attribute: namespace
-        - name: environment
-          value: staging
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              from_attribute: tenant_id
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+        - name: staging-environment
+          match: 'attributes.tenant_id == "staging"'
+          mode: replace
+          matchers:
+            - name: environment
+              operator: "="
+              value: staging

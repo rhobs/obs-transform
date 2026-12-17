@@ -9,13 +9,10 @@ import (
 
 	"github.com/prometheus/alertmanager/matcher/parse"
 	"github.com/prometheus/alertmanager/pkg/labels"
+	promlabels "github.com/prometheus/prometheus/model/labels"
 )
 
-// Label is one resolved equality constraint.
-type Label struct {
-	Name  string
-	Value string
-}
+var errAlertMatchers = errors.New("alert labels require one equality value per name")
 
 // Operation identifies the supported request transformation.
 type Operation int
@@ -59,7 +56,7 @@ func matchPath(method, path string, prefixes []string) (Operation, string) {
 }
 
 // FilterPath replaces protected filters while preserving unrelated query bytes.
-func FilterPath(target *url.URL, enforced []Label) (string, error) {
+func FilterPath(target *url.URL, policies []transformation) (string, error) {
 	if _, err := url.ParseQuery(target.RawQuery); err != nil {
 		return "", errors.New("invalid query parameters")
 	}
@@ -89,7 +86,7 @@ func FilterPath(target *url.URL, enforced []Label) (string, error) {
 			original = append(original, entry)
 		}
 	}
-	result, err := enforce(targets, enforced)
+	result, err := enforce(targets, policies)
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +112,7 @@ func FilterPath(target *url.URL, enforced []Label) (string, error) {
 }
 
 // Body preserves unknown JSON fields and number representations.
-func Body(operation Operation, body []byte, enforced []Label) ([]byte, error) {
+func Body(operation Operation, body []byte, policies []transformation) ([]byte, error) {
 	switch operation {
 	case Alerts:
 		var alerts []json.RawMessage
@@ -137,8 +134,28 @@ func Body(operation Operation, body []byte, enforced []Label) ([]byte, error) {
 					return nil, err
 				}
 			}
-			for _, label := range enforced {
-				values[label.Name], _ = json.Marshal(label.Value)
+			targets := make([]*promlabels.Matcher, 0, len(values))
+			for name, raw := range values {
+				var value string
+				if err := json.Unmarshal(raw, &value); err != nil {
+					return nil, err
+				}
+				matcher, err := promlabels.NewMatcher(promlabels.MatchEqual, name, value)
+				if err != nil {
+					return nil, err
+				}
+				targets = append(targets, matcher)
+			}
+			assigned := make(map[string]string)
+			for _, matcher := range applyPolicies(targets, policies) {
+				if matcher.Type != promlabels.MatchEqual {
+					return nil, errAlertMatchers
+				}
+				if value, exists := assigned[matcher.Name]; exists && value != matcher.Value {
+					return nil, errAlertMatchers
+				}
+				assigned[matcher.Name] = matcher.Value
+				values[matcher.Name], _ = json.Marshal(matcher.Value)
 			}
 			object["labels"], _ = json.Marshal(values)
 			alerts[i], _ = json.Marshal(object)
@@ -177,7 +194,7 @@ func Body(operation Operation, body []byte, enforced []Label) ([]byte, error) {
 			targets = append(targets, matcher)
 			original[matcher] = raw
 		}
-		result, err := enforce(targets, enforced)
+		result, err := enforce(targets, policies)
 		if err != nil {
 			return nil, err
 		}

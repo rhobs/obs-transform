@@ -1,46 +1,54 @@
 package alertmanager
 
 import (
-	"github.com/prometheus-community/prom-label-proxy/injectproxy"
 	amlabels "github.com/prometheus/alertmanager/pkg/labels"
-	promlabels "github.com/prometheus/prometheus/model/labels"
+	"github.com/prometheus/prometheus/model/labels"
+
+	"obs-transform/internal/pkg/processor"
 )
 
-// enforce delegates matcher replacement to prom-label-proxy.
-func enforce(targets []*amlabels.Matcher, required []Label) ([]*amlabels.Matcher, error) {
-	converted := make([]*promlabels.Matcher, 0, len(targets))
-	originals := make(map[*promlabels.Matcher]*amlabels.Matcher, len(targets))
+type transformation struct {
+	mode     string
+	matchers []*labels.Matcher
+}
+
+func applyPolicies(current []*labels.Matcher, policies []transformation) []*labels.Matcher {
+	for _, policy := range policies {
+		current = processor.MergeMatchers(current, policy.matchers, policy.mode)
+	}
+	return current
+}
+
+func enforce(targets []*amlabels.Matcher, policies []transformation) ([]*amlabels.Matcher, error) {
+	converted := make([]*labels.Matcher, 0, len(targets))
+	originals := make(map[*labels.Matcher]*amlabels.Matcher, len(targets))
 	for _, target := range targets {
-		matcher, err := promlabels.NewMatcher(promlabels.MatchType(target.Type), target.Name, target.Value)
+		matcher, err := labels.NewMatcher(labels.MatchType(target.Type), target.Name, target.Value)
 		if err != nil {
 			return nil, err
 		}
 		converted = append(converted, matcher)
 		originals[matcher] = target
 	}
-	injected := make([]*promlabels.Matcher, 0, len(required))
-	positions := make(map[*promlabels.Matcher]int, len(required))
-	for i, label := range required {
-		matcher, err := promlabels.NewMatcher(promlabels.MatchEqual, label.Name, label.Value)
-		if err != nil {
-			return nil, err
-		}
-		injected = append(injected, matcher)
-		positions[matcher] = i
+	result := applyPolicies(converted, policies)
+	scope := applyPolicies(nil, policies)
+	positions := make(map[string]int, len(scope))
+	for i, matcher := range scope {
+		positions[matcher.String()] = i
 	}
-	result, err := injectproxy.NewPromQLEnforcer(false, injected...).EnforceMatchers(converted)
-	if err != nil {
-		return nil, err
-	}
-	// Preserve caller matcher objects and configuration order for stable output.
 	out := make([]*amlabels.Matcher, 0, len(result))
-	ordered := make([]*amlabels.Matcher, len(required))
+	ordered := make([]*amlabels.Matcher, len(scope))
 	for _, matcher := range result {
-		if original, ok := originals[matcher]; ok {
-			out = append(out, original)
+		converted := originals[matcher]
+		if converted == nil {
+			converted = &amlabels.Matcher{Type: amlabels.MatchType(matcher.Type), Name: matcher.Name, Value: matcher.Value}
+		}
+		if index, ok := positions[matcher.String()]; ok {
+			ordered[index] = converted
 		} else {
-			ordered[positions[matcher]] = &amlabels.Matcher{Type: amlabels.MatchType(matcher.Type), Name: matcher.Name, Value: matcher.Value}
+			out = append(out, converted)
 		}
 	}
+	// Keep policy matcher order stable across repeated silence updates.
 	return append(out, ordered...), nil
 }

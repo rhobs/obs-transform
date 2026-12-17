@@ -92,7 +92,7 @@ func FuzzFormPolicy(f *testing.F) {
 
 func fuzzProcessor(f *testing.F) *Processor {
 	f.Helper()
-	p, err := NewProcessor(&api.LokiPolicy{Policies: []api.QueryPolicy{{
+	p, err := NewProcessor(&api.BackendPolicy{Policies: []api.Policy{{
 		Name: "tenant", Match: "true", Mode: "replace",
 		Matchers: []api.MatcherBinding{{Name: "tenant", Operator: "=", FromAttribute: "tenant"}},
 	}}})

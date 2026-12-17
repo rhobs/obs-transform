@@ -13,22 +13,14 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 
-	"obs-transform/internal/pkg/expression"
 	"obs-transform/internal/pkg/observability"
 	"obs-transform/internal/pkg/processor"
-	"obs-transform/pkg/api"
 )
 
-var (
-	errAttributes = errors.New("invalid processing attributes")
-	errJWT        = errors.New("invalid verified JWT payload")
-	errQuery      = errors.New("invalid Prometheus query")
-)
+var errQuery = errors.New("invalid Prometheus query")
 
 type policy struct {
-	name, mode string
-	match      *expression.Program
-	matchers   []api.MatcherBinding
+	processor.Policy
 }
 
 type queryState struct {
@@ -97,18 +89,13 @@ func (q queryState) String() string {
 	return q.original
 }
 
-type policyResult struct {
-	outcome      string
-	matcherCount int
-}
-
 func (p policy) run(ctx context.Context, query *queryState, inputs *processor.Inputs, index int) error {
-	ctx, span := otel.Tracer(tracerName).Start(ctx, "prometheus.policy."+p.name)
+	ctx, span := otel.Tracer(tracerName).Start(ctx, "prometheus.policy."+p.Name)
 	defer span.End()
 	span.SetAttributes(
-		attribute.String("policy.name", p.name),
+		attribute.String("policy.name", p.Name),
 		attribute.Int("policy.index", index),
-		attribute.String("policy.mode", p.mode),
+		attribute.String("policy.mode", p.Mode),
 		attribute.String("tenant.name", observability.Tenant(ctx)),
 		attribute.Int("prometheus.selectors", len(query.selectors)),
 	)
@@ -129,92 +116,29 @@ func (p policy) run(ctx context.Context, query *queryState, inputs *processor.In
 			attribute.Bool("promql.changed", before != after),
 		)
 	}
-	recordPolicy(ctx, span, p.name, result, err, elapsed)
+	recordPolicy(ctx, span, p.Name, result, err, elapsed)
 	return err
 }
 
-func (p policy) apply(ctx context.Context, query *queryState, inputs *processor.Inputs) (policyResult, error) {
-	if p.match.Uses("jwt") && inputs != nil && inputs.JWTError != nil {
-		return policyResult{outcome: "jwt_error"}, errJWT
-	}
-	bound := expression.Inputs{}
-	if inputs != nil {
-		bound = expression.Inputs{JWT: inputs.JWT, Attributes: inputs.Attributes, Envoy: inputs.Envoy}
-	}
-	matched, err := p.match.Eval(ctx, bound)
-	if err != nil {
-		return policyResult{outcome: "evaluation_error"}, err
-	}
-	if !matched {
-		return policyResult{outcome: "not_matched"}, nil
-	}
-
-	matchers, err := resolveMatchers(p.matchers, inputs)
-	if err != nil {
-		if errors.Is(err, errAttributes) {
-			return policyResult{outcome: "attribute_error"}, err
-		}
-		return policyResult{outcome: "matcher_error"}, err
+func (p policy) apply(ctx context.Context, query *queryState, inputs *processor.Inputs) (processor.Evaluation, error) {
+	result, err := p.Evaluate(ctx, inputs)
+	if err != nil || result.Outcome != "applied" {
+		return result, err
 	}
 	for _, selector := range query.selectors {
-		enforce(selector, matchers, p.mode)
+		enforce(selector, result.Matchers, p.Mode)
 	}
 	query.changed = query.changed || len(query.selectors) != 0
-	return policyResult{outcome: "applied", matcherCount: len(matchers)}, nil
-}
-
-func resolveMatchers(bindings []api.MatcherBinding, inputs *processor.Inputs) ([]*labels.Matcher, error) {
-	resolved := make([]*labels.Matcher, 0, len(bindings))
-	for _, binding := range bindings {
-		var value string
-		if binding.Value == nil {
-			var ok bool
-			value, ok = inputs.Attribute(binding.FromAttribute)
-			if !ok {
-				return nil, errAttributes
-			}
-		}
-		matcher, err := binding.Resolve(value)
-		if err != nil {
-			return nil, err
-		}
-		resolved = append(resolved, matcher)
-	}
-	return resolved, nil
+	return result, nil
 }
 
 func enforce(selector *parser.VectorSelector, required []*labels.Matcher, mode string) {
-	replaced := make(map[string]bool)
 	if mode == "replace" {
 		for _, matcher := range required {
-			replaced[matcher.Name] = true
-		}
-		// The metric name is also a matcher and can be replaced by a policy.
-		if replaced[labels.MetricName] {
-			selector.Name = ""
+			if matcher.Name == labels.MetricName {
+				selector.Name = ""
+			}
 		}
 	}
-	type triple struct {
-		name     string
-		operator labels.MatchType
-		value    string
-	}
-	seen := make(map[triple]bool)
-	result := make([]*labels.Matcher, 0, len(selector.LabelMatchers)+len(required))
-	add := func(matcher *labels.Matcher) {
-		key := triple{matcher.Name, matcher.Type, matcher.Value}
-		if !seen[key] {
-			result = append(result, matcher)
-			seen[key] = true
-		}
-	}
-	for _, matcher := range selector.LabelMatchers {
-		if !replaced[matcher.Name] {
-			add(matcher)
-		}
-	}
-	for _, matcher := range required {
-		add(matcher)
-	}
-	selector.LabelMatchers = result
+	selector.LabelMatchers = processor.MergeMatchers(selector.LabelMatchers, required, mode)
 }

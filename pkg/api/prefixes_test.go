@@ -113,7 +113,7 @@ func TestQueryMountsMustBeDistinct(t *testing.T) {
 			config := load(t, "loki.yaml")
 			tenant := &config.Tenants[0]
 			tenant.Loki.PathPrefixes = test.loki
-			tenant.Prometheus = &api.PrometheusPolicy{PathPrefixes: test.prometheus, Policies: tenant.Loki.Policies}
+			tenant.Prometheus = &api.BackendPolicy{PathPrefixes: test.prometheus, Policies: tenant.Loki.Policies}
 			err := config.Valid()
 			if (err != nil) != test.overlap || (err != nil && !strings.Contains(err.Error(), "overlap")) {
 				t.Fatalf("configuration error = %v, want overlap %t", err, test.overlap)

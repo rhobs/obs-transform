@@ -33,7 +33,7 @@ func TestPolicyTracingShowsPipeline(t *testing.T) {
 	metrics := observability.NewMetrics()
 	ctx := observability.WithRequest(t.Context(), metrics, "prod-west")
 	a := step("append", literal("tenant", "=", "private-value"))
-	b := api.QueryPolicy{Name: "skip", Match: "false", Matchers: []api.MatcherBinding{literal("tenant", "=", "unused")}}
+	b := api.Policy{Name: "skip", Match: "false", Matchers: []api.MatcherBinding{literal("tenant", "=", "unused")}}
 	c := step("replace", literal("tenant", "=", "west"))
 	_, err := newProcessor(t, a, b, c).rewrite(ctx, `{app="private"}`, &processor.Inputs{
 		JWT: map[string]any{"claim": "jwt-must-not-be-exported"}, Attributes: map[string]any{"claim": "attribute-must-not-be-exported"},
@@ -112,7 +112,7 @@ func TestPolicyFailureTracing(t *testing.T) {
 			previous := otel.GetTracerProvider()
 			otel.SetTracerProvider(provider)
 			t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(t.Context()) })
-			bad := api.QueryPolicy{Name: "bad", Match: test.match, Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "scope"}}}
+			bad := api.Policy{Name: "bad", Match: test.match, Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "scope"}}}
 			p := newProcessor(t, step("append", literal("tenant", "=", "west")), bad, step("replace", literal("tenant", "=", "never")))
 			metrics := observability.NewMetrics()
 			updated, err := p.rewrite(observability.WithRequest(t.Context(), metrics, "prod-west"), `{app="api"}`, test.inputs)

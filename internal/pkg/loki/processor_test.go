@@ -133,7 +133,7 @@ func TestPolicyFailureMapping(t *testing.T) {
 		{"cost exhausted", `attributes.items.all(x, x >= 0)`, "ok", nil, 500},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			p := newProcessor(t, api.QueryPolicy{Name: "test", Match: test.match, Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "scope"}}})
+			p := newProcessor(t, api.Policy{Name: "test", Match: test.match, Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "scope"}}})
 			inputs := &processor.Inputs{Attributes: map[string]any{"items": make([]int, 10000)}, JWTError: test.jwtError}
 			if test.value != nil {
 				inputs.Attributes["scope"] = test.value

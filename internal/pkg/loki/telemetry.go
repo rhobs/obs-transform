@@ -11,35 +11,36 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"obs-transform/internal/pkg/observability"
+	"obs-transform/internal/pkg/processor"
 )
 
 const tracerName = "obs-transform/internal/pkg/loki"
 
-func recordPolicy(ctx context.Context, span trace.Span, name string, result policyResult, err error, elapsed time.Duration) {
+func recordPolicy(ctx context.Context, span trace.Span, name string, result processor.Evaluation, err error, elapsed time.Duration) {
 	span.SetAttributes(
-		attribute.String("policy.outcome", result.outcome),
-		attribute.Bool("policy.evaluated", result.outcome != "jwt_error"),
-		attribute.Int("loki.enforced_labels", result.matcherCount),
+		attribute.String("policy.outcome", result.Outcome),
+		attribute.Bool("policy.evaluated", result.Outcome != "jwt_error"),
+		attribute.Int("loki.enforced_labels", len(result.Matchers)),
 	)
-	switch result.outcome {
+	switch result.Outcome {
 	case "applied", "attribute_error", "matcher_error":
 		span.SetAttributes(attribute.Bool("policy.matched", true))
 	case "not_matched":
 		span.SetAttributes(attribute.Bool("policy.matched", false))
 	}
 	if err != nil {
-		span.SetAttributes(semconv.ErrorTypeKey.String(result.outcome))
+		span.SetAttributes(semconv.ErrorTypeKey.String(result.Outcome))
 		span.SetStatus(codes.Error, "policy execution failed")
 	}
-	observability.ObservePolicy(ctx, name, result.outcome, elapsed)
+	observability.ObservePolicy(ctx, name, result.Outcome, elapsed)
 	level := slog.LevelDebug
-	if result.outcome == "jwt_error" {
+	if result.Outcome == "jwt_error" {
 		level = slog.LevelWarn
 	}
 	slog.LogAttrs(ctx, level, "Loki policy completed",
 		slog.String("policy", name),
-		slog.String("outcome", result.outcome),
-		slog.Int("enforced_labels", result.matcherCount),
+		slog.String("outcome", result.Outcome),
+		slog.Int("enforced_labels", len(result.Matchers)),
 		slog.Duration("duration", elapsed),
 	)
 }

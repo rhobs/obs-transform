@@ -22,7 +22,7 @@ func FuzzAlertLabels(f *testing.F) {
 		if len(body) > 64<<10 || tenant == "" || len(tenant) > 4096 || !utf8.ValidString(tenant) {
 			t.Skip()
 		}
-		updated, err := Body(Alerts, body, []Label{{Name: "tenant", Value: tenant}})
+		updated, err := Body(Alerts, body, replacement("tenant", tenant))
 		if err != nil {
 			return
 		}
@@ -57,7 +57,7 @@ func FuzzSilenceMatchers(f *testing.F) {
 		if len(body) > 64<<10 || tenant == "" || len(tenant) > 4096 || !utf8.ValidString(tenant) {
 			t.Skip()
 		}
-		updated, err := Body(Silence, body, []Label{{Name: "tenant", Value: tenant}})
+		updated, err := Body(Silence, body, replacement("tenant", tenant))
 		if err != nil {
 			return
 		}
@@ -105,7 +105,7 @@ func FuzzSilenceMatchers(f *testing.F) {
 		if !reflect.DeepEqual(want, got) {
 			t.Fatal("mutation changed unrelated silence matchers")
 		}
-		again, err := Body(Silence, updated, []Label{{Name: "tenant", Value: tenant}})
+		again, err := Body(Silence, updated, replacement("tenant", tenant))
 		if err != nil || !bytes.Equal(updated, again) {
 			t.Fatal("silence mutation is not idempotent")
 		}
@@ -125,7 +125,7 @@ func FuzzFilterPath(f *testing.F) {
 		if err != nil {
 			return
 		}
-		updated, err := FilterPath(target, []Label{{Name: "tenant", Value: tenant}})
+		updated, err := FilterPath(target, replacement("tenant", tenant))
 		if err != nil {
 			return
 		}

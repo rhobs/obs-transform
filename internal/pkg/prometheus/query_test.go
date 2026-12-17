@@ -26,15 +26,15 @@ import (
 func literal(name, operator, value string) api.MatcherBinding {
 	return api.MatcherBinding{Name: name, Operator: operator, Value: &value}
 }
-func step(mode string, matchers ...api.MatcherBinding) api.QueryPolicy {
-	return api.QueryPolicy{Name: mode, Match: "true", Mode: mode, Matchers: matchers}
+func step(mode string, matchers ...api.MatcherBinding) api.Policy {
+	return api.Policy{Name: mode, Match: "true", Mode: mode, Matchers: matchers}
 }
-func newProcessor(t *testing.T, policies ...api.QueryPolicy) *Processor {
+func newProcessor(t *testing.T, policies ...api.Policy) *Processor {
 	t.Helper()
 	for i := range policies {
 		policies[i].Name += strings.Repeat("-", i)
 	}
-	p, err := NewProcessor(&api.PrometheusPolicy{Policies: policies})
+	p, err := NewProcessor(&api.BackendPolicy{Policies: policies})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,12 +46,12 @@ func TestOrderedPipeline(t *testing.T) {
 	replaceReplica := step("replace", literal("replica", "=", "rep-b"), literal("replica", "!=", "rep-c"), literal("replica", "=", "rep-b"))
 	for _, test := range []struct {
 		name     string
-		policies []api.QueryPolicy
+		policies []api.Policy
 		want     string
 	}{
-		{"append", []api.QueryPolicy{appendReplica}, `requests_total{replica!="rep-a",replica!~"rep-test.*",replica=~"rep.*"}`},
-		{"append then replace", []api.QueryPolicy{appendReplica, replaceReplica}, `requests_total{replica!="rep-c",replica="rep-b"}`},
-		{"replace then append", []api.QueryPolicy{replaceReplica, appendReplica}, `requests_total{replica!="rep-a",replica!="rep-c",replica!~"rep-test.*",replica="rep-b",replica=~"rep.*"}`},
+		{"append", []api.Policy{appendReplica}, `requests_total{replica!="rep-a",replica!~"rep-test.*",replica=~"rep.*"}`},
+		{"append then replace", []api.Policy{appendReplica, replaceReplica}, `requests_total{replica!="rep-c",replica="rep-b"}`},
+		{"replace then append", []api.Policy{replaceReplica, appendReplica}, `requests_total{replica!="rep-a",replica!="rep-c",replica!~"rep-test.*",replica="rep-b",replica=~"rep.*"}`},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			p := newProcessor(t, test.policies...)
@@ -87,7 +87,7 @@ func TestEverySelectorAndSyntax(t *testing.T) {
 
 func TestMatcherSemantics(t *testing.T) {
 	bindings := []api.MatcherBinding{literal("environment", "=~", "production|staging"), literal("replica", "!~", "rep-test.*"), literal("replica", "!=", ""), literal("missing", "=", "")}
-	matchers, err := resolveMatchers(bindings, nil)
+	matchers, err := processor.ResolveMatchers(bindings, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,19 +123,19 @@ func TestBindingsAndFailureStopsPipeline(t *testing.T) {
 		present bool
 		want    error
 	}{
-		{nil, false, errAttributes}, {42, true, errAttributes}, {map[string]any{"id": "x"}, true, errAttributes},
+		{nil, false, processor.ErrAttributes}, {42, true, processor.ErrAttributes}, {map[string]any{"id": "x"}, true, processor.ErrAttributes},
 		{"", true, nil}, {"prod.*", true, nil}, {"[", true, errors.New("regex")},
 	} {
 		inputs := &processor.Inputs{Attributes: map[string]any{"organization": map[string]any{"id": "nested"}}}
 		if test.present {
 			inputs.Attributes["organization.id"] = test.value
 		}
-		_, err := resolveMatchers(bindings, inputs)
-		if (err == nil) != (test.want == nil) || (test.want == errAttributes && !errors.Is(err, errAttributes)) {
+		_, err := processor.ResolveMatchers(bindings, inputs)
+		if (err == nil) != (test.want == nil) || (test.want == processor.ErrAttributes && !errors.Is(err, processor.ErrAttributes)) {
 			t.Errorf("value %v: %v", test.value, err)
 		}
 	}
-	bad := api.QueryPolicy{Name: "bad", Match: "true", Matchers: bindings}
+	bad := api.Policy{Name: "bad", Match: "true", Matchers: bindings}
 	repair := step("replace", literal("scope", "=", "fixed"))
 	p := newProcessor(t, step("append", literal("tenant", "=", "west")), bad, repair)
 	got, err := p.rewrite(t.Context(), "up", &processor.Inputs{Attributes: map[string]any{"organization.id": "["}})
@@ -154,7 +154,7 @@ func TestFixedInputsAcrossPolicies(t *testing.T) {
 	inputs := &processor.Inputs{Attributes: map[string]any{"tenant": "west"}, JWT: map[string]any{"iss": "internal"}, Envoy: map[string]any{"request": map[string]any{"method": "GET"}}}
 	a := step("append", literal("tenant", "=", "east"))
 	b := step("replace", literal("tenant", "=", "west"))
-	for _, policy := range []*api.QueryPolicy{&a, &b} {
+	for _, policy := range []*api.Policy{&a, &b} {
 		policy.Match = `attributes.tenant == "west" && jwt.iss == "internal" && envoy.request.method == "GET"`
 	}
 	p := newProcessor(t, a, b)
@@ -185,7 +185,7 @@ func TestPolicyTracingShowsPipeline(t *testing.T) {
 	metrics := observability.NewMetrics()
 	ctx := observability.WithRequest(t.Context(), metrics, "prod-west")
 	a := step("append", literal("tenant", "=", "private-value"))
-	b := api.QueryPolicy{Name: "skip", Match: "false", Matchers: []api.MatcherBinding{literal("tenant", "=", "unused")}}
+	b := api.Policy{Name: "skip", Match: "false", Matchers: []api.MatcherBinding{literal("tenant", "=", "unused")}}
 	c := step("replace", literal("tenant", "=", "west"))
 	_, err := newProcessor(t, a, b, c).rewrite(ctx, "private_metric", &processor.Inputs{
 		JWT: map[string]any{"claim": "jwt-must-not-be-exported"}, Attributes: map[string]any{"claim": "attribute-must-not-be-exported"},
@@ -264,7 +264,7 @@ func TestPolicyFailureTracing(t *testing.T) {
 			previous := otel.GetTracerProvider()
 			otel.SetTracerProvider(provider)
 			t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(t.Context()) })
-			bad := api.QueryPolicy{Name: "bad", Match: test.match, Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "scope"}}}
+			bad := api.Policy{Name: "bad", Match: test.match, Matchers: []api.MatcherBinding{{Name: "scope", Operator: "=~", FromAttribute: "scope"}}}
 			p := newProcessor(t, step("append", literal("tenant", "=", "west")), bad, step("replace", literal("tenant", "=", "never")))
 			metrics := observability.NewMetrics()
 			updated, err := p.rewrite(observability.WithRequest(t.Context(), metrics, "prod-west"), "up", test.inputs)

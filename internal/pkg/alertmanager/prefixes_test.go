@@ -19,7 +19,7 @@ func TestProcessorPrefixFilters(t *testing.T) {
 			for _, path := range []string{"/api/v2/alerts", "/api/v2/alerts/groups", "/api/v2/silences"} {
 				t.Run(method+prefix+path, func(t *testing.T) {
 					p := testProcessor(t)
-					p.policy.PathPrefixes = []string{"", "/alertmanager", "/alertmanager/nested"}
+					p.prefixes = []string{"", "/alertmanager", "/alertmanager/nested"}
 					headers := processor.Headers{Method: method, Path: prefix + path + `?custom=a%20b&filter=tenant!%3Dother&filter=severity%3Dcritical`}
 					_, result := p.ProcessHeaders(t.Context(), headers, testAttributes())
 					if result.Rejection != nil {
@@ -50,7 +50,7 @@ func TestProcessorPrefixWrites(t *testing.T) {
 		} {
 			t.Run(prefix+operation.path, func(t *testing.T) {
 				p := testProcessor(t)
-				p.policy.PathPrefixes = []string{"", "/alertmanager"}
+				p.prefixes = []string{"", "/alertmanager"}
 				request, result := p.ProcessHeaders(t.Context(), writeHeaders(prefix+operation.path), testAttributes())
 				if result.Rejection != nil || request == nil {
 					t.Fatalf("write headers were not selected: %+v", result)
@@ -122,7 +122,7 @@ func TestProcessorPrefixOwnership(t *testing.T) {
 
 func TestProcessorUnconfiguredMountsPassThrough(t *testing.T) {
 	p := testProcessor(t)
-	p.policy.PathPrefixes = []string{"/alertmanager"}
+	p.prefixes = []string{"/alertmanager"}
 	for _, test := range []struct{ method, path string }{
 		{"GET", "/api/v2/alerts"},
 		{"POST", "/api/v2/silences"},

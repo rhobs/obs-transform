@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/prometheus/prometheus/model/labels"
 )
 
 const testSilenceID = "11111111-1111-4111-8111-111111111111"
@@ -45,7 +47,7 @@ func TestSilenceOwnership(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(client.CloseIdleConnections)
-			err = client.Check(t.Context(), testSilenceID, []Label{{"tenant", "prod"}, {"namespace", "payments"}})
+			err = client.Check(t.Context(), testSilenceID, equalityMatchers("tenant", "prod", "namespace", "payments"))
 			if !errors.Is(err, test.want) {
 				t.Errorf("Check() = %v, want %v", err, test.want)
 			}
@@ -87,7 +89,7 @@ func TestSilenceLookupFailures(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(client.CloseIdleConnections)
-			if err := client.Check(t.Context(), testSilenceID, []Label{{"tenant", "prod"}}); !errors.Is(err, test.want) {
+			if err := client.Check(t.Context(), testSilenceID, equalityMatchers("tenant", "prod")); !errors.Is(err, test.want) {
 				t.Errorf("Check() = %v, want %v", err, test.want)
 			}
 		})
@@ -111,7 +113,7 @@ func TestSilenceLookupDeadline(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(client.CloseIdleConnections)
-			if err := client.Check(context.Background(), testSilenceID, []Label{{"tenant", "prod"}}); !errors.Is(err, ErrLookupTimeout) {
+			if err := client.Check(context.Background(), testSilenceID, equalityMatchers("tenant", "prod")); !errors.Is(err, ErrLookupTimeout) {
 				t.Errorf("Check() = %v, want timeout", err)
 			}
 		})
@@ -134,7 +136,7 @@ func TestSilenceLookupPathPrefix(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(client.CloseIdleConnections)
-			if err := client.Check(t.Context(), testSilenceID, []Label{{"tenant", "prod"}}); err != nil {
+			if err := client.Check(t.Context(), testSilenceID, equalityMatchers("tenant", "prod")); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -154,5 +156,43 @@ func TestSilenceID(t *testing.T) {
 		if _, err := SilenceID([]byte(body)); err == nil {
 			t.Errorf("accepted invalid silence body %s", body)
 		}
+	}
+}
+
+func TestMatcherOwnership(t *testing.T) {
+	for _, test := range []struct {
+		name, stored string
+		kind         labels.MatchType
+		value        string
+		owned        bool
+	}{
+		{"regex includes equality", `{"value":"prod-west","isRegex":false}`, labels.MatchRegexp, "prod-.*", true},
+		{"regex excludes equality", `{"value":"staging","isRegex":false}`, labels.MatchRegexp, "prod-.*", false},
+		{"identical regex", `{"value":"prod-.*","isRegex":true}`, labels.MatchRegexp, "prod-.*", true},
+		{"broader regex", `{"value":".*","isRegex":true}`, labels.MatchRegexp, "prod-.*", false},
+		{"negative includes equality", `{"value":"prod","isRegex":false}`, labels.MatchNotEqual, "staging", true},
+		{"negative excludes equality", `{"value":"staging","isRegex":false}`, labels.MatchNotEqual, "staging", false},
+		{"identical negative", `{"value":"staging","isRegex":false,"isEqual":false}`, labels.MatchNotEqual, "staging", true},
+		{"identical negative regex", `{"value":"test.*","isRegex":true,"isEqual":false}`, labels.MatchNotRegexp, "test.*", true},
+		{"broader negative", `{"value":"other","isRegex":false,"isEqual":false}`, labels.MatchNotEqual, "staging", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				matcher := strings.Replace(test.stored, "{", `{"name":"tenant",`, 1)
+				_, _ = fmt.Fprintf(w, `{"id":%q,"matchers":[%s]}`, testSilenceID, matcher)
+			}))
+			t.Cleanup(upstream.Close)
+			client, err := NewSilenceClient(upstream.URL, time.Second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(client.CloseIdleConnections)
+			required := []*labels.Matcher{labels.MustNewMatcher(test.kind, "tenant", test.value)}
+			err = client.Check(t.Context(), testSilenceID, required)
+			if test.owned && err != nil || !test.owned && !errors.Is(err, ErrForeignSilence) {
+				t.Fatalf("ownership error = %v, owned = %t", err, test.owned)
+			}
+		})
 	}
 }

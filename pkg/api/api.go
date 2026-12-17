@@ -33,22 +33,19 @@ type AttributesSource struct {
 
 // Tenant contains the processing policies for one exact tenant name.
 type Tenant struct {
-	Name         string              `yaml:"name"`
-	Alertmanager *AlertmanagerPolicy `yaml:"alertmanager,omitempty"`
-	Prometheus   *PrometheusPolicy   `yaml:"prometheus,omitempty"`
-	Loki         *LokiPolicy         `yaml:"loki,omitempty"`
+	Name         string         `yaml:"name"`
+	Alertmanager *BackendPolicy `yaml:"alertmanager,omitempty"`
+	Prometheus   *BackendPolicy `yaml:"prometheus,omitempty"`
+	Loki         *BackendPolicy `yaml:"loki,omitempty"`
 }
 
-// PrometheusPolicy applies an ordered pipeline to supported query endpoints.
-type PrometheusPolicy struct {
-	PathPrefixes []string      `yaml:"path_prefixes,omitempty"`
-	Policies     []QueryPolicy `yaml:"policies"`
+// BackendPolicy applies an ordered pipeline to supported API operations.
+type BackendPolicy struct {
+	PathPrefixes []string `yaml:"path_prefixes,omitempty"`
+	Policies     []Policy `yaml:"policies"`
 }
 
-// LokiPolicy applies an ordered pipeline to supported LogQL query endpoints.
-type LokiPolicy PrometheusPolicy
-
-type QueryPolicy struct {
+type Policy struct {
 	Name     string           `yaml:"name"`
 	Match    string           `yaml:"match"`
 	Mode     string           `yaml:"mode,omitempty"`
@@ -59,20 +56,6 @@ type QueryPolicy struct {
 type MatcherBinding struct {
 	Name          string  `yaml:"name"`
 	Operator      string  `yaml:"operator"`
-	Value         *string `yaml:"value,omitempty"`
-	FromAttribute string  `yaml:"from_attribute,omitempty"`
-}
-
-// AlertmanagerPolicy configures mounts and label constraints.
-type AlertmanagerPolicy struct {
-	// Nil selects the root mount.
-	PathPrefixes []string       `yaml:"path_prefixes,omitempty"`
-	Labels       []LabelBinding `yaml:"labels"`
-}
-
-// LabelBinding uses either a literal value or a field in the attributes object.
-type LabelBinding struct {
-	Name          string  `yaml:"name"`
 	Value         *string `yaml:"value,omitempty"`
 	FromAttribute string  `yaml:"from_attribute,omitempty"`
 }

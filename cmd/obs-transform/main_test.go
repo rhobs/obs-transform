@@ -55,11 +55,17 @@ tenants:
             - {name: tenant, operator: "=", from_attribute: tenant_id}
             - {name: environment, operator: "=", value: production}
     alertmanager:
-      labels:
-        - name: tenant
-          from_attribute: tenant_id
-        - name: environment
-          value: production
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              from_attribute: tenant_id
+            - name: environment
+              operator: "="
+              value: production
   - name: staging
     loki:
       policies:
@@ -70,11 +76,17 @@ tenants:
             - {name: tenant, operator: "=", from_attribute: tenant_id}
             - {name: environment, operator: "=", value: staging}
     alertmanager:
-      labels:
-        - name: tenant
-          from_attribute: tenant_id
-        - name: environment
-          value: staging
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              from_attribute: tenant_id
+            - name: environment
+              operator: "="
+              value: staging
 `))
 	if err != nil {
 		t.Fatal(err)

@@ -27,7 +27,7 @@ func TestDecode(t *testing.T) {
 			if config.Alertmanager.Upstream != "http://alertmanager.invalid" {
 				t.Errorf("shared Alertmanager configuration = %+v", config.Alertmanager)
 			}
-			labels := config.Tenants[0].Alertmanager.Labels
+			labels := config.Tenants[0].Alertmanager.Policies[0].Matchers
 			if len(labels) != 3 {
 				t.Fatalf("labels = %+v", labels)
 			}
@@ -65,7 +65,7 @@ func TestRoundTrip(t *testing.T) {
 			want := load(t, file)
 			literal := "  a quoted value: \"x\" \\ with whitespace  "
 			if want.Tenants[0].Alertmanager != nil {
-				want.Tenants[0].Alertmanager.Labels[2].Value = &literal
+				want.Tenants[0].Alertmanager.Policies[0].Matchers[2].Value = &literal
 			} else {
 				want.Tenants[0].Prometheus.Policies[0].Matchers[0].Value = &literal
 			}
@@ -111,13 +111,12 @@ func TestValidation(t *testing.T) {
 		{"upstream credentials", func(a *api.API) { a.Alertmanager.Upstream = "http://user:dummy@localhost" }, "alertmanager: upstream"},
 		{"upstream query", func(a *api.API) { a.Alertmanager.Upstream = "http://localhost/?query=value" }, "alertmanager: upstream"},
 		{"upstream fragment", func(a *api.API) { a.Alertmanager.Upstream = "http://localhost/#fragment" }, "alertmanager: upstream"},
-		{"empty labels", func(a *api.API) { a.Tenants[0].Alertmanager.Labels = nil }, "at least one label"},
-		{"missing label name", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[0].Name = "" }, "labels[0]: name"},
-		{"duplicate labels", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[1].Name = "tenant" }, "duplicate label name"},
-		{"missing value", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[0].FromAttribute = "" }, "exactly one"},
-		{"both values", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[0].Value = stringPointer("prod-west") }, "exactly one"},
-		{"empty literal", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[2].Value = stringPointer("") }, "value must not be empty"},
-		{"blank attribute reference", func(a *api.API) { a.Tenants[0].Alertmanager.Labels[0].FromAttribute = " " }, "from_attribute"},
+		{"empty labels", func(a *api.API) { a.Tenants[0].Alertmanager.Policies[0].Matchers = nil }, "at least one matcher"},
+		{"missing label name", func(a *api.API) { a.Tenants[0].Alertmanager.Policies[0].Matchers[0].Name = "" }, "matchers[0]: name"},
+		{"missing value", func(a *api.API) { a.Tenants[0].Alertmanager.Policies[0].Matchers[0].FromAttribute = "" }, "exactly one"},
+		{"both values", func(a *api.API) { a.Tenants[0].Alertmanager.Policies[0].Matchers[0].Value = stringPointer("prod-west") }, "exactly one"},
+		{"empty literal", func(a *api.API) { a.Tenants[0].Alertmanager.Policies[0].Matchers[2].Value = stringPointer("") }, ""},
+		{"blank attribute reference", func(a *api.API) { a.Tenants[0].Alertmanager.Policies[0].Matchers[0].FromAttribute = " " }, "from_attribute"},
 		{"prometheus empty policies", func(a *api.API) { *a = load(t, "prometheus.yaml"); a.Tenants[0].Prometheus.Policies = nil }, "at least one policy"},
 		{"prometheus empty matchers", func(a *api.API) { *a = load(t, "prometheus.yaml"); a.Tenants[0].Prometheus.Policies[0].Matchers = nil }, "at least one matcher"},
 		{"prometheus duplicate names", func(a *api.API) {
@@ -191,20 +190,18 @@ func TestDecodeRejectsInvalidYAML(t *testing.T) {
 		{"malformed extra document", valid + "\n---\n[", "trailing YAML"},
 		{"unknown root field", valid + "\nunknown: value\n", "field unknown"},
 		{"unknown source field", strings.Replace(valid, "namespace: standalone.metadata", "namespace: standalone.metadata\n    unknown: value", 1), "field unknown"},
-		{"old named sources", "data_sources:\n  tenant:\n    namespace: old\n    key: tenant_id\n", "field tenant"},
-		{"old label source", strings.Replace(valid, "from_attribute: namespace", "from_source: caller_namespace", 1), "field from_source"},
 		{"unknown tenant field", strings.Replace(valid, "- name: prod-west", "- name: prod-west\n    unknown: value", 1), "field unknown"},
 		{"unknown global Alertmanager field", strings.Replace(valid, "\nalertmanager:\n", "\nalertmanager:\n  unknown: value\n", 1), "field unknown"},
 		{"missing global Alertmanager config", strings.Replace(valid, "alertmanager:\n  upstream: http://alertmanager.invalid\n", "", 1), "alertmanager: upstream"},
 		{"unknown policy field", strings.Replace(valid, "    alertmanager:", "    alertmanager:\n      unknown: value", 1), "field unknown"},
 		{"tenant upstream", strings.Replace(valid, "    alertmanager:", "    alertmanager:\n      upstream: http://other.invalid", 1), "field upstream"},
-		{"unknown label field", strings.Replace(valid, "value: production", "value: production\n          unknown: value", 1), "field unknown"},
+		{"unknown label field", strings.Replace(valid, "value: production", "value: production\n              unknown: value", 1), "field unknown"},
 		{"duplicate source", strings.Replace(valid, "data_sources:", "data_sources:\n  attributes: {}", 1), "already defined"},
-		{"duplicate field", strings.Replace(valid, "value: production", "value: production\n          value: other", 1), "already defined"},
+		{"duplicate field", strings.Replace(valid, "value: production", "value: production\n              value: other", 1), "already defined"},
 		{"numeric literal", strings.Replace(valid, "value: production", "value: 123", 1), "nonempty string"},
 		{"Boolean literal", strings.Replace(valid, "value: production", "value: true", 1), "nonempty string"},
 		{"null literal", strings.Replace(valid, "value: production", "value: null", 1), "nonempty string"},
-		{"empty source alongside literal", strings.Replace(valid, "value: production", "value: production\n          from_attribute: ''", 1), "nonempty string"},
+		{"empty source alongside literal", strings.Replace(valid, "value: production", "value: production\n              from_attribute: ''", 1), "nonempty string"},
 		{"numeric tenant", strings.Replace(valid, "name: prod-west", "name: 123", 1), "nonempty string"},
 		{"numeric source namespace", strings.Replace(valid, "namespace: standalone.metadata", "namespace: 123", 1), "nonempty string"},
 		{"numeric tenant field", strings.Replace(valid, "tenant: requested_tenant", "tenant: 123", 1), "nonempty string"},
@@ -253,7 +250,7 @@ func TestDecodePreservesQuotedStrings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := *config.Tenants[0].Alertmanager.Labels[2].Value; got != "123" {
+	if got := *config.Tenants[0].Alertmanager.Policies[0].Matchers[2].Value; got != "123" {
 		t.Errorf("literal = %q, want 123", got)
 	}
 }
@@ -276,7 +273,7 @@ func TestKeyPaths(t *testing.T) {
 
 func TestAttributeReferences(t *testing.T) {
 	config := load(t)
-	config.Tenants[0].Alertmanager.Labels[1].FromAttribute = "custom_caller_attribute"
+	config.Tenants[0].Alertmanager.Policies[0].Matchers[1].FromAttribute = "custom_caller_attribute"
 	if err := config.Valid(); err != nil {
 		t.Fatalf("attribute fields do not require source declarations: %v", err)
 	}

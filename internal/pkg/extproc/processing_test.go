@@ -197,7 +197,7 @@ func TestProcessingObservability(t *testing.T) {
 			previous := otel.GetTracerProvider()
 			otel.SetTracerProvider(provider)
 			t.Cleanup(func() { otel.SetTracerProvider(previous); _ = provider.Shutdown(t.Context()) })
-			selected, err := prometheus.NewProcessor(&api.PrometheusPolicy{Policies: []api.QueryPolicy{{Name: "scope", Match: test.match, Matchers: []api.MatcherBinding{{Name: "tenant", Operator: "=", FromAttribute: test.source}}}}})
+			selected, err := prometheus.NewProcessor(&api.BackendPolicy{Policies: []api.Policy{{Name: "scope", Match: test.match, Matchers: []api.MatcherBinding{{Name: "tenant", Operator: "=", FromAttribute: test.source}}}}})
 			if err != nil {
 				t.Fatal(err)
 			}

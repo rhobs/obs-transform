@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"obs-transform/internal/pkg/expression"
 	"obs-transform/internal/pkg/processor"
 	"obs-transform/pkg/api"
 )
@@ -19,24 +18,17 @@ type Processor struct {
 	policies []policy
 }
 
-func NewProcessor(config *api.PrometheusPolicy) (*Processor, error) {
+func NewProcessor(config *api.BackendPolicy) (*Processor, error) {
 	if config == nil {
 		return nil, errors.New("prometheus policy is required")
 	}
-	if err := config.Valid(); err != nil {
+	compiled, err := processor.CompilePolicies(config)
+	if err != nil {
 		return nil, err
 	}
 	p := &Processor{prefixes: append([]string(nil), config.PathPrefixes...)}
-	for _, step := range config.Policies {
-		program, err := expression.Compile(step.Match)
-		if err != nil {
-			return nil, err
-		}
-		mode := step.Mode
-		if mode == "" {
-			mode = "append"
-		}
-		p.policies = append(p.policies, policy{step.Name, mode, program, append([]api.MatcherBinding(nil), step.Matchers...)})
+	for _, step := range compiled {
+		p.policies = append(p.policies, policy{step})
 	}
 	return p, nil
 }
@@ -135,7 +127,7 @@ func (r *request) transform(ctx context.Context, query, form url.Values) process
 	switch {
 	case errors.Is(err, errQuery):
 		return processor.Reject(http.StatusBadRequest, "Invalid Prometheus query")
-	case errors.Is(err, errAttributes), errors.Is(err, errJWT):
+	case errors.Is(err, processor.ErrAttributes), errors.Is(err, processor.ErrJWT):
 		return processor.Reject(http.StatusForbidden, "Invalid processing attributes")
 	case err != nil:
 		return processor.Reject(http.StatusInternalServerError, "Query policy processing failed")

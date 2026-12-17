@@ -68,13 +68,20 @@ tenants:
 
     alertmanager:
       path_prefixes: ["", /alertmanager]
-      labels:
-        - name: tenant
-          value: prod-west
-        - name: namespace
-          from_attribute: namespace
-        - name: environment
-          value: production
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              value: prod-west
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+            - name: environment
+              operator: "="
+              value: production
 
   - name: staging
     prometheus:
@@ -94,13 +101,20 @@ tenants:
               value: staging
 
     alertmanager:
-      labels:
-        - name: tenant
-          value: staging
-        - name: namespace
-          from_attribute: namespace
-        - name: environment
-          value: staging
+      policies:
+        - name: tenant-scope
+          match: 'true'
+          mode: replace
+          matchers:
+            - name: tenant
+              operator: "="
+              value: staging
+            - name: namespace
+              operator: "="
+              from_attribute: namespace
+            - name: environment
+              operator: "="
+              value: staging
 ```
 
 The global JWT source reads the native Envoy JWT filter's metadata namespace.
@@ -114,8 +128,7 @@ to the same attribute names before invoking ext_proc. All tenants consume
 that shared input contract. The field named by
 `data_sources.attributes.tenant` selects the tenant by exact string name.
 The CEL view preserves nested objects, lists, and scalar values;
-tenant selection, matcher values, and Alertmanager label bindings still
-consume strings.
+tenant selection and matcher values still consume strings.
 
 For Prometheus, `prod-west` first runs an unconditional policy that replaces
 the query's tenant and namespace matchers with configured equality matchers.
@@ -192,11 +205,6 @@ pattern. Validate literal patterns at startup and patterns from attributes
 after resolution, before returning a mutation. Construct and serialize
 matchers with the Prometheus matcher implementation, without concatenating
 values into PromQL source.
-
-The Prometheus matcher API is distinct from Alertmanager bindings. Existing Alertmanager
-`labels` remain equality bindings with their current validation and write
-semantics. Regex and negative matcher injection into Prometheus queries do
-not change how alert label maps or silence ownership checks work.
 
 ## Tenant selection and ownership
 
@@ -531,8 +539,7 @@ operators and values.
 Inject the resolved matchers into every vector selector, retaining their
 operators and values. Several matchers for one label must remain distinct;
 they cannot be reduced to one resolved equality value. Apply each matching
-policy's mode to the current query. Existing Alertmanager replacement
-semantics are unchanged.
+policy's mode to the current query.
 
 These labels constrain data selection. Aggregations can still remove labels
 from the returned results.
@@ -715,16 +722,14 @@ processor and needs no separate canonical-path hint.
 - Accept only `append` or `replace` policy modes; omitted mode means `append`.
 - Require a label name, an operator from `=`, `!=`, `=~`, or `!~`, and exactly
   one of `value` or `from_attribute` for each Prometheus matcher. Repeated
-  label names are allowed. Keep the existing Alertmanager label API.
+  label names are allowed.
 - Validate Prometheus label names and literal regex patterns, and compile
   Boolean CEL expressions before opening listeners. Invalid configuration
   prevents startup. Reject expressions referring to undeclared inputs such
   as `query` or `selector`.
-- Allow explicit empty string matcher values. Extend strict YAML decoding
-  only for those values; retain the existing Alertmanager validation.
+- Allow explicit empty string matcher values in the shared policy API.
 - Reject missing or non-string attribute-backed matcher values with HTTP
-  403. A present empty string is a valid matcher operand. Keep existing
-  tenant selection and Alertmanager nonempty label requirements.
+  403. A present empty string is a valid matcher operand.
 - Validate attribute-backed regex patterns before returning a mutation.
   Reject invalid resolved patterns, CEL evaluation errors, or cost exhaustion
   with HTTP 500 and a generic client message. Contradictory valid matchers
