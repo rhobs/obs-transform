@@ -29,6 +29,7 @@ test-race:
 
 test-fuzz:
 	$(GO) test ./pkg/api -run='^$$' -fuzz='^FuzzDecode$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
+	$(GO) test ./internal/pkg/processor -run='^$$' -fuzz='^FuzzDiscoverySelectors$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
 	$(GO) test ./internal/pkg/alertmanager -run='^$$' -fuzz='^FuzzAlertLabels$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
 	$(GO) test ./internal/pkg/alertmanager -run='^$$' -fuzz='^FuzzSilenceMatchers$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)
 	$(GO) test ./internal/pkg/alertmanager -run='^$$' -fuzz='^FuzzFilterPath$$' -fuzztime=$(FUZZ_TIME) -parallel=$(FUZZ_PARALLEL)

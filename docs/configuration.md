@@ -241,6 +241,15 @@ Supported operations are `GET` and `POST` on `/api/v1/query` and
 `/api/v1/query_range`, relative to the tenant's `prometheus.path_prefixes`.
 Prefix defaults, validation, and path preservation match Alertmanager.
 Resolve exactly one nonempty `query` across URL and form parameters.
+
+Discovery also supports `GET` and `POST` on `/api/v1/labels` and
+`/api/v1/series`, plus `GET /api/v1/label/<name>/values`. The same policies
+apply to every `match[]` selector across URL and form parameters. Label
+discovery synthesizes a selector when none is supplied and a policy matches;
+series requests require at least one selector. Nonmatching policies preserve
+the original parameters. Selectors must retain at least one matcher that
+does not match the empty string.
+
 POST bodies require `application/x-www-form-urlencoded`, no compression,
 and Envoy `BUFFERED` mode. A bodyless POST may carry its query in the URL.
 Envoy owns request size and buffer limits. Other parameters are
@@ -294,8 +303,16 @@ Loki requires at least one matcher per selector that does not match the
 empty string. Invalid queries, replacements that break this requirement,
 and queries reaching the parser's 128 KiB limit return `400`.
 
-Labels, label values, series, tail, ingestion, deletion, ruler, formatting,
-and administrative endpoints pass through. Configure their exposure and
+Discovery supports `GET /loki/api/v1/labels` and
+`GET /loki/api/v1/label/<name>/values`, using an optional `query` stream
+selector. A matching policy supplies that selector when it is absent.
+`GET` and `POST /loki/api/v1/series` require one or more `match[]` stream
+selectors; every occurrence across the URL and form body receives the
+matching policies. Discovery accepts stream selectors without pipelines
+or metric expressions. Repeated `query` parameters are rejected.
+
+Tail, ingestion, deletion, ruler, formatting, and administrative endpoints
+pass through. Configure their exposure and
 authorization in the forwarding proxy. No Loki upstream is needed because
 query processing performs no backend lookups. This scopes indexed streams;
 pipeline stages can still change labels displayed in query results.

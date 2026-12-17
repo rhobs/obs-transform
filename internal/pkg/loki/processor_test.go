@@ -158,8 +158,8 @@ func TestUnmatchedPathsAndPrefixes(t *testing.T) {
 		p.prefixes = prefixes
 		for _, path := range []string{
 			"/loki/api/v1/query", "/logs/loki/api/v1/query", "/nested/logs/loki/api/v1/query", "/logs-other/loki/api/v1/query",
-			"/loki/api/v1/series", "/loki/api/v1/labels", "/loki/api/v1/query/", "/api/v1/query", "/api/prom/query",
-			"/loki/api/v1/tail", "/loki/api/v1/label/app/values", "/loki/api/v1/push", "/otlp/v1/logs", "/loki/api/v1/delete",
+			"/loki/api/v1/query/", "/api/v1/query", "/api/prom/query",
+			"/loki/api/v1/tail", "/loki/api/v1/push", "/otlp/v1/logs", "/loki/api/v1/delete",
 			"/loki/api/v1/rules", "/loki/api/v1/format_query", "/config", "/ready", "/loki/api/v1/index/stats",
 		} {
 			want := false

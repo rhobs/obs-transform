@@ -14,8 +14,9 @@ import (
 )
 
 type Processor struct {
-	prefixes []string
-	policies []policy
+	prefixes  []string
+	policies  []policy
+	discovery processor.Discovery
 }
 
 func NewProcessor(config *api.BackendPolicy) (*Processor, error) {
@@ -26,7 +27,7 @@ func NewProcessor(config *api.BackendPolicy) (*Processor, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &Processor{prefixes: append([]string(nil), config.PathPrefixes...)}
+	p := &Processor{prefixes: append([]string(nil), config.PathPrefixes...), discovery: discoveryProcessor(compiled)}
 	for _, step := range compiled {
 		p.policies = append(p.policies, policy{step})
 	}
@@ -50,6 +51,9 @@ func (p *Processor) matches(method, path string) bool {
 }
 
 func (p *Processor) ProcessHeaders(ctx context.Context, headers processor.Headers, inputs *processor.Inputs) (processor.Request, processor.Result) {
+	if request, result := p.discovery.ProcessHeaders(ctx, headers, inputs, p.prefixes); request != nil {
+		return request, result
+	}
 	target, err := url.ParseRequestURI(headers.Path)
 	if err != nil || target.IsAbs() || target.Host != "" || !p.matches(headers.Method, target.Path) {
 		return nil, processor.Result{}

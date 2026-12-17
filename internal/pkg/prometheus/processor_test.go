@@ -156,7 +156,7 @@ func TestUnmatchedPathsAndPrefixes(t *testing.T) {
 	for _, prefixes := range [][]string{nil, {""}, {"/metrics"}, {"", "/metrics", "/nested/metrics"}} {
 		p := newProcessor(t, step("append", literal("tenant", "=", "west")))
 		p.prefixes = prefixes
-		for _, path := range []string{"/api/v1/query", "/metrics/api/v1/query", "/nested/metrics/api/v1/query", "/metrics-other/api/v1/query", "/api/v1/series", "/api/v1/labels", "/api/v1/query/"} {
+		for _, path := range []string{"/api/v1/query", "/metrics/api/v1/query", "/nested/metrics/api/v1/query", "/metrics-other/api/v1/query", "/api/v1/query/"} {
 			want := false
 			if prefixes == nil {
 				want = path == "/api/v1/query"

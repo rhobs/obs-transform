@@ -647,6 +647,9 @@ Start with these [Prometheus query endpoints](https://prometheus.io/docs/prometh
 | --- | --- | --- |
 | GET, POST | `/api/v1/query` | `query` parameter |
 | GET, POST | `/api/v1/query_range` | `query` parameter |
+| GET, POST | `/api/v1/labels` | Every `match[]` selector; synthesize one when absent and a policy matches |
+| GET | `/api/v1/label/<name>/values` | Every `match[]` selector; synthesize one when absent and a policy matches |
+| GET, POST | `/api/v1/series` | Every `match[]` selector; at least one is required |
 
 GET requests carry the query in the URL. POST requests can carry parameters
 in an `application/x-www-form-urlencoded` body. Resolve exactly one nonempty
@@ -659,9 +662,10 @@ buffer limits.
 Update the content length after a body mutation. Return the mutated URL path
 for URL parameters and the mutated body for form parameters.
 
-Series, label discovery, exemplars, remote read/write, and administrative
-endpoints are outside the initial scope. The gateway should initially expose
-only the supported query routes for this protected API.
+Discovery applies policies to each selector separately, including repeated
+`match[]` parameters split between the URL and form body. Policies are
+evaluated once per request. Exemplars, remote read/write, and administrative
+endpoints pass through; their exposure belongs to the gateway.
 
 ## Optional API path prefixes
 

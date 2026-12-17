@@ -16,8 +16,8 @@ apply the configured transformations to their requests.
 
 | Backend      | What it does                                                                  | Why use it?                                                                                                      |
 |--------------|-------------------------------------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| Prometheus   | Applies label matchers to PromQL instant and range queries.                   | Scope metric queries to a tenant, namespace, or environment without relying on callers to include those filters. |
-| Loki         | Applies label matchers to LogQL log and metric queries.                       | Restrict which indexed log streams a caller can query, including selectors in pipelines and metric expressions.  |
+| Prometheus   | Applies label matchers to PromQL queries and label/series discovery.                   | Scope metric queries to a tenant, namespace, or environment without relying on callers to include those filters. |
+| Loki         | Applies label matchers to LogQL queries and label/stream discovery.                       | Restrict which indexed log streams a caller can query, including selectors in pipelines and metric expressions.  |
 | Alertmanager | Filters alert and silence reads, labels writes, and checks silence ownership. | Share an Alertmanager while controlling which alerts and silences each tenant can see or change.                 |
 
 All three backends support ordered, conditional matcher policies using CEL.
@@ -52,14 +52,22 @@ each configured backend mount.
 |--------------|-------------------------|--------------------------------------------------|---------------------------------------------------------------------------------|
 | Prometheus   | `GET`, `POST`           | `/api/v1/query`, `/api/v1/query_range`           | Apply matching policies to every vector selector.                               |
 | Loki         | `GET`, `POST`           | `/loki/api/v1/query`, `/loki/api/v1/query_range` | Apply matching policies to every stream selector.                               |
+| Prometheus   | `GET`, `POST` | `/api/v1/labels`, `/api/v1/series` | Apply policies to every `match[]` selector. |
+| Prometheus   | `GET` | `/api/v1/label/<name>/values` | Apply policies to every `match[]` selector. |
+| Loki         | `GET` | `/loki/api/v1/labels`, `/loki/api/v1/label/<name>/values` | Apply policies to the `query` stream selector. |
+| Loki         | `GET`, `POST` | `/loki/api/v1/series` | Apply policies to every `match[]` selector. |
 | Alertmanager | `GET`, `HEAD`           | `/api/v2/alerts`, `/api/v2/alerts/groups`        | Add protected label filters.                                                    |
 | Alertmanager | `GET`, `HEAD`           | `/api/v2/silences`                               | Add protected label filters.                                                    |
 | Alertmanager | `POST`                  | `/api/v2/alerts`                                 | Set protected labels on every submitted alert.                                  |
 | Alertmanager | `POST`                  | `/api/v2/silences`                               | Enforce silence matchers and check ownership when updating an existing silence. |
 | Alertmanager | `GET`, `HEAD`, `DELETE` | `/api/v2/silence/{id}`                           | Check ownership before forwarding the read or expiration.                       |
 
-Prometheus `info()` queries are currently rejected. Discovery, ingestion,
-ruler, administration, and other endpoints outside this table pass through.
+Label discovery adds a selector when one is omitted and a policy matches.
+Series requests require at least one selector. Repeated selectors in the
+URL and form body each receive the matching policies.
+
+Prometheus `info()` queries are currently rejected. Ingestion, ruler,
+administration, and other endpoints outside this table pass through.
 Alertmanager's status, configuration, and receivers describe the shared
 backend; their exposure belongs to the gateway.
 

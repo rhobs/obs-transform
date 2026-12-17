@@ -23,6 +23,7 @@ func TestPrometheusE2E(t *testing.T) {
 		noError(t, err)
 		wantSamples(t, result.(model.Vector), "prod-a", "prod-b", "prod-test", "prod-missing", "unverified", "other-namespace", "staging")
 	})
+	t.Run("discovery", func(t *testing.T) { testDiscovery(t, s) })
 	t.Run("authentication", func(t *testing.T) {
 		parts := strings.Split(prodToken, ".")
 		parts[1] = base64.RawURLEncoding.EncodeToString([]byte(`{"tenant_id":"staging"}`))
@@ -133,7 +134,7 @@ func TestPrometheusE2E(t *testing.T) {
 	})
 	t.Run("passthrough and body mode", func(t *testing.T) {
 		// Unconfigured routes and methods retain the backend's own response.
-		for _, path := range []string{"/-/ready", "/api/v1/labels", "/metrics-other/api/v1/query?query=up"} {
+		for _, path := range []string{"/-/ready", "/metrics-other/api/v1/query?query=up"} {
 			direct := s.Request(t, s.Backend, "GET", path, "", "")
 			actual := s.Request(t, s.Proxy, "GET", path, prodToken, "")
 			if actual.Status != direct.Status || string(actual.Body) != string(direct.Body) {

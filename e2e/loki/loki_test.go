@@ -24,6 +24,7 @@ func TestLogQLPolicies(t *testing.T) {
 	s, admin := startSuite(t)
 	seed(t, s)
 	prod := s.Token(t, "prod")
+	t.Run("discovery", func(t *testing.T) { testDiscovery(t, s) })
 	t.Run("authentication", func(t *testing.T) {
 		parts := strings.Split(prod, ".")
 		parts[1] = base64.RawURLEncoding.EncodeToString([]byte(`{"tenant_id":"staging"}`))
@@ -127,7 +128,7 @@ func TestLogQLPolicies(t *testing.T) {
 	})
 
 	t.Run("global endpoints pass through", func(t *testing.T) {
-		for _, path := range []string{"/ready", "/loki/api/v1/status/buildinfo", "/loki/api/v1/labels"} {
+		for _, path := range []string{"/ready", "/loki/api/v1/status/buildinfo"} {
 			s.Request(t, s.Proxy, "GET", path, s.Token(t, "missing-namespace"), "").WantStatus(t, 200)
 		}
 	})
@@ -190,6 +191,14 @@ func seed(t *testing.T, s *testutil.Stack) {
 		{"prod-west", "payments", "preview", "replicas", "replica missing", ""},
 	} {
 		labels := map[string]string{"tenant": entry.tenant, "namespace": entry.namespace, "environment": entry.environment, "app": entry.app, "verified": "yes"}
+		switch entry.line {
+		case "error production":
+			labels["production_only"] = "yes"
+		case "error staging":
+			labels["staging_only"] = "yes"
+		case "error other namespace":
+			labels["other_namespace_only"] = "yes"
+		}
 		if entry.replica != "" {
 			labels["replica"] = entry.replica
 		}
