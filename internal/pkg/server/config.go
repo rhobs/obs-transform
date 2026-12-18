@@ -9,17 +9,17 @@ import (
 )
 
 type Config struct {
-	APIConfigPath string
-	GRPCAddr      string
-	HTTPAddr      string
-	LogLevel      slog.Level
-	OTLPEndpoint  string
+	ConfigFile   string
+	GRPCAddr     string
+	HTTPAddr     string
+	LogLevel     slog.Level
+	OTLPEndpoint string
 }
 
 func ParseFlags(args []string) (Config, error) {
 	flags := flag.NewFlagSet("obs-transform", flag.ContinueOnError)
 	var config Config
-	flags.StringVar(&config.APIConfigPath, "api-config", "", "path to tenant policy YAML; omit for pass-through")
+	flags.StringVar(&config.ConfigFile, "config-file", "", "path to tenant policy YAML; omit for pass-through")
 	flags.StringVar(&config.GRPCAddr, "grpc-addr", ":9000", "gRPC external processing listen address")
 	flags.StringVar(&config.HTTPAddr, "http-addr", ":8080", "HTTP probes and metrics listen address")
 	flags.TextVar(&config.LogLevel, "log-level", slog.LevelInfo, "minimum log level: debug, info, warn, error")

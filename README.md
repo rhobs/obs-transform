@@ -139,16 +139,16 @@ Build from source with Go 1.27.5 or later and Make:
 
 ```sh
 make build
-./bin/obs-transform -api-config=policy.yaml
+./bin/obs-transform -config-file=policy.yaml
 ```
 
 Policies are loaded once at startup. Invalid configuration prevents startup;
-restart the service after changing the policy file. Omitting `-api-config`
+restart the service after changing the policy file. Omitting `-config-file`
 runs the service in pass-through mode.
 
 | Flag             | Default | Purpose                                                  |
 |------------------|---------|----------------------------------------------------------|
-| `-api-config`    | unset   | Tenant policy YAML file.                                 |
+| `-config-file`   | unset   | Tenant policy YAML file.                                 |
 | `-grpc-addr`     | `:9000` | Plaintext gRPC endpoint for Envoy.                       |
 | `-http-addr`     | `:8080` | HTTP health and metrics listener.                        |
 | `-log-level`     | `info`  | Minimum log level: `debug`, `info`, `warn`, or `error`.  |
@@ -160,7 +160,7 @@ To build and run a container with your policy:
 make image-build IMAGE=obs-transform:local
 docker run --rm -p 9000:9000 -p 8080:8080 \
   --mount "type=bind,src=$(pwd)/policy.yaml,dst=/etc/obs-transform/policy.yaml,readonly" \
-  obs-transform:local -api-config=/etc/obs-transform/policy.yaml
+  obs-transform:local -config-file=/etc/obs-transform/policy.yaml
 ```
 
 The image runs as a non-root user. The mounted policy must be readable

@@ -23,7 +23,7 @@ import (
 
 func TestRunValidatesPolicyBeforeListening(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "api.yaml")
-	config := server.Config{APIConfigPath: path, GRPCAddr: "invalid", HTTPAddr: "invalid"}
+	config := server.Config{ConfigFile: path, GRPCAddr: "invalid", HTTPAddr: "invalid"}
 	if err := run(t.Context(), config); err == nil || !strings.Contains(err.Error(), "open API configuration") {
 		t.Fatalf("missing config: %v", err)
 	}

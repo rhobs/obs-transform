@@ -86,7 +86,7 @@ func (s *Stack) StartProcessor(t *testing.T, fixture string) *testcontainers.Doc
 	}
 	container := s.Run(t, "extproc", image,
 		testcontainers.WithFiles(File(fixture, "/api.yaml")),
-		testcontainers.WithCmd("-api-config=/api.yaml"),
+		testcontainers.WithCmd("-config-file=/api.yaml"),
 		testcontainers.WithExposedPorts("8080/tcp"),
 		testcontainers.WithWaitStrategy(wait.ForHTTP("/readyz").WithPort("8080/tcp")),
 	)
