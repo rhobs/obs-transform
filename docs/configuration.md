@@ -1,7 +1,7 @@
 # obs-transform configuration
 
 The [example policy](../example.api.yaml) defines an attributes source and
-Prometheus, Loki, and Alertmanager policies. Set `-api-config` to load a
+Prometheus, Loki, and Alertmanager policies. Set `-config-file` to load a
 policy file once at startup. Invalid configuration prevents either listener
 from opening. Adapt the metadata source to your deployment.
 

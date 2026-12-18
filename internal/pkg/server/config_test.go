@@ -15,11 +15,11 @@ func TestParseFlags(t *testing.T) {
 	if defaults.GRPCAddr != ":9000" || defaults.HTTPAddr != ":8080" || defaults.LogLevel != slog.LevelInfo || defaults.OTLPEndpoint != "" {
 		t.Fatalf("default config = %+v", defaults)
 	}
-	config, err := ParseFlags([]string{"-api-config=policies.yaml", "-grpc-addr=127.0.0.1:9001", "-http-addr=127.0.0.1:8081", "-log-level=debug", "-otlp-endpoint=http://collector:4317"})
+	config, err := ParseFlags([]string{"-config-file=policies.yaml", "-grpc-addr=127.0.0.1:9001", "-http-addr=127.0.0.1:8081", "-log-level=debug", "-otlp-endpoint=http://collector:4317"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if config.APIConfigPath != "policies.yaml" || config.GRPCAddr != "127.0.0.1:9001" || config.HTTPAddr != "127.0.0.1:8081" || config.LogLevel != slog.LevelDebug || config.OTLPEndpoint != "http://collector:4317" {
+	if config.ConfigFile != "policies.yaml" || config.GRPCAddr != "127.0.0.1:9001" || config.HTTPAddr != "127.0.0.1:8081" || config.LogLevel != slog.LevelDebug || config.OTLPEndpoint != "http://collector:4317" {
 		t.Fatalf("override config = %+v", config)
 	}
 	if _, err := ParseFlags([]string{"-h"}); !errors.Is(err, flag.ErrHelp) {

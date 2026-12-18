@@ -44,7 +44,7 @@ func main() {
 }
 
 func run(ctx context.Context, config server.Config) error {
-	policy, err := loadPolicy(config.APIConfigPath)
+	policy, err := loadPolicy(config.ConfigFile)
 	if err != nil {
 		return err
 	}
