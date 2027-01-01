@@ -6,7 +6,7 @@ require (
 	cel.dev/cel-go v0.33.4
 	github.com/envoyproxy/go-control-plane/envoy v1.40.1-0.20261014170222-9c4befd3c419
 	github.com/go-openapi/runtime v0.34.0
-	github.com/go-openapi/strfmt v0.28.1
+	github.com/go-openapi/strfmt v0.29.0
 	github.com/golang/snappy v1.0.0
 	github.com/grafana/loki/v3 v3.7.11
 	github.com/prometheus/alertmanager v0.35.1
@@ -90,7 +90,7 @@ require (
 	github.com/go-openapi/swag/typeutils v0.30.0 // indirect
 	github.com/go-openapi/swag/yamlutils v0.30.0 // indirect
 	github.com/go-openapi/validate v1.0.5 // indirect
-	github.com/go-viper/mapstructure/v2 v2.5.0 // indirect
+	github.com/go-viper/mapstructure/v2 v2.6.0 // indirect
 	github.com/gogo/googleapis v1.4.1 // indirect
 	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/gogo/status v1.1.1 // indirect
